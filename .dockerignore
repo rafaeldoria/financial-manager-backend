@@ -1,0 +1,6 @@
+.env*
+.git
+vendor/
+node_modules/
+bootstrap/cache/
+storage/
