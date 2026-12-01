@@ -28,4 +28,4 @@ Run these commands from the backend directory when developing outside Compose. U
 
 In a running project Compose environment, `docker compose exec backend php artisan migrate` is available from the Docker checkout.
 
-The starter has no application test cases. [`phpunit.xml`](phpunit.xml) configures in-memory SQLite. The MySQL persistence test setup is pending.
+The time zone endpoint has a database-free feature test. [`phpunit.xml`](phpunit.xml) configures in-memory SQLite. The MySQL persistence test setup is pending.
