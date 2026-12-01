@@ -16,7 +16,7 @@ Use [`.env.example`](.env.example) as the template for `.env`. Configure `APP_KE
 
 ## Commands
 
-Run these commands from the backend directory when developing outside Compose. Use a PHP installation compatible with the lockfile, Composer, and the PDO MySQL extension.
+Run these commands from the backend directory with PHP and its extensions compatible with the lockfile and Composer. The running application also needs PDO MySQL.
 
 | Command | Purpose |
 | --- | --- |
@@ -24,8 +24,18 @@ Run these commands from the backend directory when developing outside Compose. U
 | `php artisan key:generate` | Set the application key in the local `.env`. |
 | `php artisan serve` | Start the Laravel development server. |
 | `php artisan migrate` | Apply pending migrations to the configured database. The starter has no migrations. |
-| `composer test` | Clear cached configuration and run the Laravel test command. |
+| `composer test` | Run PHPUnit with the dedicated MySQL test configuration. |
+| `composer lint` | Check PHP style with Pint's default Laravel preset. |
+| `composer analyse` | Analyse `app/` and `routes/` with PHPStan and Larastan at level 5. |
 
 In a running project Compose environment, `docker compose exec backend php artisan migrate` is available from the Docker checkout.
 
-The time zone endpoint has a database-free feature test. [`phpunit.xml`](phpunit.xml) configures in-memory SQLite. The MySQL persistence test setup is pending.
+Run `vendor/bin/pint` to apply style fixes. Review the diff after formatting.
+
+## Tests
+
+From the workspace root, run `docker compose --project-directory docker exec backend composer test` after starting the local environment. Compose supplies the test database settings and credentials from `docker/.env`. The default schema and account are both named `app_local_test`. See the [Docker test database setup](../docker/README.md#mysql-test-database) for provisioning and credential changes.
+
+Outside Compose, run `composer install` with development dependencies and copy `.env.example` to `.env` if needed. Use PHP with PDO MySQL and a reachable MySQL instance. Set `DB_HOST` and `DB_PORT` for that instance. Export `DB_DATABASE` and `DB_USERNAME` for the development schema and account, and `DB_TEST_DATABASE`, `DB_TEST_USERNAME`, and `DB_TEST_PASSWORD` for the provisioned test schema and account. Keep the password out of version control.
+
+The PHPUnit bootstrap selects MySQL with the test credentials and rejects missing credentials, reuse of the development schema or account, and the root account before Laravel starts. It uses a separate configuration cache path so it cannot load cached development settings.
