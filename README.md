@@ -23,7 +23,7 @@ Run these commands from the backend directory with PHP and its extensions compat
 | `composer install` | Install dependencies from the lockfile. |
 | `php artisan key:generate` | Set the application key in the local `.env`. |
 | `php artisan serve` | Start the Laravel development server. |
-| `php artisan migrate` | Apply pending migrations to the configured database. The starter has no migrations. |
+| `php artisan migrate` | Apply pending migrations to the configured database. |
 | `composer test` | Run PHPUnit with the dedicated MySQL test configuration. |
 | `composer lint` | Check PHP style with Pint's default Laravel preset. |
 | `composer analyse` | Analyse `app/` and `routes/` with PHPStan and Larastan at level 5. |
@@ -39,3 +39,15 @@ From the workspace root, run `docker compose --project-directory docker exec bac
 Outside Compose, run `composer install` with development dependencies and copy `.env.example` to `.env` if needed. Use PHP with PDO MySQL and a reachable MySQL instance. Set `DB_HOST` and `DB_PORT` for that instance. Export `DB_DATABASE` and `DB_USERNAME` for the development schema and account, and `DB_TEST_DATABASE`, `DB_TEST_USERNAME`, and `DB_TEST_PASSWORD` for the provisioned test schema and account. Keep the password out of version control.
 
 The PHPUnit bootstrap selects MySQL with the test credentials and rejects missing credentials, reuse of the development schema or account, and the root account before Laravel starts. It uses a separate configuration cache path so it cannot load cached development settings.
+
+## Registration
+
+The SPA gets `GET /sanctum/csrf-cookie` from its origin to initialize the session. It then sends `POST /api/register` with `Accept: application/json`, the URL-decoded `XSRF-TOKEN` cookie value in the `X-XSRF-TOKEN` header, and a JSON body with `email` and `password` strings. The endpoint uses Laravel's web middleware for sessions and CSRF checks.
+
+| Status | Behavior |
+| --- | --- |
+| `201 Created` | Empty response. The account is created with an unverified email and the visitor remains signed out. |
+| `422 Unprocessable Content` | Laravel's JSON validation response contains `message` and an `errors` object with message arrays keyed by field. Email uniqueness is case-insensitive. |
+| `419` | Laravel rejected the request for missing or invalid CSRF protection. |
+
+Passwords are hashed with Laravel. The form accepts at least 15 characters and at most 72 bytes, excluding null characters. Run the migration and open the SPA at `/register`.
