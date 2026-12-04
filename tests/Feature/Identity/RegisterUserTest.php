@@ -17,7 +17,7 @@ final class RegisterUserTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const PASSWORD = 'sample registration passphrase';
+    private const PASSWORD = 'testpass';
 
     public function test_registration_uses_the_csrf_cookie_and_creates_an_unverified_account(): void
     {
@@ -54,7 +54,7 @@ final class RegisterUserTest extends TestCase
     {
         return [
             'missing' => [[], ['email', 'password']],
-            'invalid email and short password' => [['email' => 'invalid', 'password' => 'short'], ['email', 'password']],
+            'invalid email and seven-character password' => [['email' => 'invalid', 'password' => 'testpas'], ['email', 'password']],
             'non-string password' => [['email' => 'valid@example.test', 'password' => ['invalid']], ['password']],
             'over bcrypt byte limit' => [['email' => 'valid@example.test', 'password' => str_repeat('é', 37)], ['password']],
             'null character' => [['email' => 'valid@example.test', 'password' => self::PASSWORD."\0"], ['password']],

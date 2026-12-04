@@ -50,4 +50,20 @@ The SPA gets `GET /sanctum/csrf-cookie` from its origin to initialize the sessio
 | `422 Unprocessable Content` | Laravel's JSON validation response contains `message` and an `errors` object with message arrays keyed by field. Email uniqueness is case-insensitive. |
 | `419` | Laravel rejected the request for missing or invalid CSRF protection. |
 
-Passwords are hashed with Laravel. The form accepts at least 15 characters and at most 72 bytes, excluding null characters. Run the migration and open the SPA at `/register`.
+Passwords are hashed with Laravel. The form accepts at least 8 characters and at most 72 bytes, excluding null characters. Run the migration and open the SPA at `/register`.
+
+## Login
+
+Use the same CSRF cookie and JSON headers as registration. Send `POST /api/login` with the account's `email` and `password`. After login, keep the new session cookie and make a same-origin `GET /api/user` request. Sanctum resolves the session on requests whose origin or referrer matches the request host, including the port. The proxy must preserve the public host.
+
+| Status | Behavior |
+| --- | --- |
+| `204 No Content` | Login succeeded and Laravel regenerated the session. Accounts with an unverified email can sign in during this increment. |
+| `401 Unauthorized` | Both unknown emails and incorrect passwords return the same generic credential error. An authenticated session is required for `GET /api/user`, which otherwise returns 401. |
+| `419` | Laravel could validate neither the browser's same-origin fetch metadata nor a CSRF token from the session. |
+| `422 Unprocessable Content` | The login body failed field validation. |
+| `429 Too Many Requests` | After five credential failures from the same IP within a minute, further attempts are blocked until the cooldown expires. The response includes `Retry-After`. |
+
+`GET /api/user` returns `200 OK` with an object containing the current user's `email`.
+
+The limiter uses Laravel's resolved client IP. Requests through the local Vite proxy share its IP and quota.
