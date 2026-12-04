@@ -19,7 +19,7 @@ final class RegisterUserRequest extends FormRequest
                 'bail',
                 'required',
                 'string',
-                Password::min(15),
+                Password::min(8),
                 function (string $attribute, string $value, Closure $fail): void {
                     if (strlen($value) > 72) {
                         $fail('The password must be at most 72 bytes.');

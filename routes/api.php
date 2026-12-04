@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Identity\Http\Controllers\CurrentUserController;
 use App\Modules\Identity\Http\Controllers\ListTimeZonesController;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -16,3 +17,4 @@ Route::get('/health', function () {
 });
 
 Route::get('/time-zones', ListTimeZonesController::class);
+Route::get('/user', CurrentUserController::class)->middleware('auth:sanctum');

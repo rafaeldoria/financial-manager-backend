@@ -1,3 +1,7 @@
 <?php
 
-return [];
+use App\Modules\Identity\IdentityServiceProvider;
+
+return [
+    IdentityServiceProvider::class,
+];
