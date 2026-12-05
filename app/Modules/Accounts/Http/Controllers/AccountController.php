@@ -65,6 +65,19 @@ final class AccountController
         return $this->accountDetails($account);
     }
 
+    public function destroy(Request $request, string $account): Response
+    {
+        try {
+            $deleted = Account::forOwner($request->user()->getAuthIdentifier())->whereKey($account)->delete();
+        } catch (QueryException) {
+            throw new RuntimeException('Unable to delete the financial account.');
+        }
+
+        abort_unless($deleted === 1, Response::HTTP_NOT_FOUND);
+
+        return response()->noContent();
+    }
+
     private function accountDetails(Account $account): JsonResponse
     {
         return response()->json(['data' => [

@@ -89,3 +89,9 @@ Both endpoints return `401` for guests and `403` for signed-in users with unveri
 | `PATCH /api/accounts/{account}` | `200 OK` with the updated account in the same shape. Send at least one of `name` and `opening_balance`. Omitted fields keep their existing values. |
 
 These endpoints retain the same verified-email requirement, validation rules, and CSRF protection for writes. A missing account or an account owned by another user returns `404`. An opening-balance change is allowed for the accounts in this slice, which have no persisted financial links. Slices that introduce those links must enforce opening-balance eligibility before enabling their flows.
+
+### Delete a financial account
+
+Send `DELETE /api/accounts/{account}` without a body after the user confirms. The request uses the same verified session and CSRF protection as account creation and returns `204 No Content` on success. A missing account or an account owned by another user returns `404`.
+
+All accounts in this slice are free of financial links, regardless of opening balance. Before adding any financial links, the relevant slices must enforce deletion eligibility at write time and return feedback the SPA can show. See the future integration criteria in [ACCOUNTS-003](../TASKS.md#accounts-003--delete-an-account-without-financial-links).
