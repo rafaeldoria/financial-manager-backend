@@ -97,3 +97,19 @@ These endpoints retain the same verified-email requirement, validation rules, an
 Send `DELETE /api/accounts/{account}` without a body after the user confirms. The request uses the same verified session and CSRF protection as account creation and returns `204 No Content` on success. A missing account or an account owned by another user returns `404`.
 
 All accounts in this slice are free of financial links, regardless of opening balance. Before adding any financial links, the relevant slices must enforce deletion eligibility at write time and return feedback the SPA can show. See the future integration criteria in [ACCOUNTS-003](../TASKS.md#accounts-003--delete-an-account-without-financial-links).
+
+## Categories
+
+Use the same-origin Sanctum session and a verified email. Writes require the CSRF cookie and header described under [Registration](#registration).
+
+- `GET /api/categories` returns `200` with `{ "data": [...] }` containing the shared predefined catalog and only the signed-in user's custom categories.
+- `POST /api/categories` accepts a nonblank `name` (up to 255 characters) and a `type` of `income` or `expense`. It returns `201` with `{ "data": {...} }`. Ownership comes from the session. A supplied `user_id` is rejected.
+
+Each category contains `id`, `name`, `type` and `origin` (`predefined` or `custom`). Guests receive `401`, users with unverified email receive `403`, and invalid input returns Laravel's `422` field errors. A write with invalid CSRF protection may return `419`.
+
+- `GET /api/categories/{id}` returns a custom category owned by the signed-in user as `{ "data": {...} }`.
+- `PATCH /api/categories/{id}` accepts a nonblank `name` (up to 255 characters) and returns the updated category with `200`. A supplied `type` or `user_id` is rejected.
+
+Both routes return `404` for unknown IDs, predefined categories, and custom categories belonging to another user.
+
+Send `DELETE /api/categories/{id}` with JSON `{"confirmed": true}` after the user confirms. The request uses the verified session and CSRF protection for writes. An owned custom category is removed with `204 No Content`. Missing or invalid confirmation returns `422` without deleting it. Unknown IDs, predefined categories, and another user's custom categories return `404`.

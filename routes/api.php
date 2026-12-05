@@ -1,7 +1,8 @@
 <?php
 
+use App\Http\Middleware\AcceptJson;
 use App\Modules\Accounts\Http\Controllers\AccountController;
-use App\Modules\Accounts\Http\Middleware\AcceptJson;
+use App\Modules\Entries\Http\Controllers\CategoryController;
 use App\Modules\Identity\Http\Controllers\CurrentUserController;
 use App\Modules\Identity\Http\Controllers\ListTimeZonesController;
 use Illuminate\Database\QueryException;
@@ -22,6 +23,12 @@ Route::get('/time-zones', ListTimeZonesController::class);
 Route::get('/user', CurrentUserController::class)->middleware('auth:sanctum');
 
 Route::middleware([AcceptJson::class, 'auth:sanctum', 'verified'])->group(function (): void {
+    Route::get('/categories', [CategoryController::class, 'index']);
+    Route::post('/categories', [CategoryController::class, 'store']);
+    Route::get('/categories/{category}', [CategoryController::class, 'show'])->whereNumber('category');
+    Route::patch('/categories/{category}', [CategoryController::class, 'update'])->whereNumber('category');
+    Route::delete('/categories/{category}', [CategoryController::class, 'destroy'])->whereNumber('category');
+
     Route::get('/accounts', [AccountController::class, 'index']);
     Route::post('/accounts', [AccountController::class, 'store']);
     Route::get('/accounts/{account}', [AccountController::class, 'show'])->whereNumber('account');

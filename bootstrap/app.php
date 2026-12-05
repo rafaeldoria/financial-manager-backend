@@ -1,6 +1,6 @@
 <?php
 
-use App\Modules\Accounts\Http\Middleware\AcceptJson;
+use App\Http\Middleware\AcceptJson;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
