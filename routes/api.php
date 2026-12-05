@@ -26,4 +26,5 @@ Route::middleware([AcceptJson::class, 'auth:sanctum', 'verified'])->group(functi
     Route::post('/accounts', [AccountController::class, 'store']);
     Route::get('/accounts/{account}', [AccountController::class, 'show'])->whereNumber('account');
     Route::patch('/accounts/{account}', [AccountController::class, 'update'])->whereNumber('account');
+    Route::delete('/accounts/{account}', [AccountController::class, 'destroy'])->whereNumber('account');
 });

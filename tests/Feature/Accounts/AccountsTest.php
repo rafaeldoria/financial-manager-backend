@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Accounts;
 
+use App\Modules\Accounts\Models\Account;
 use App\Modules\Identity\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -250,6 +251,53 @@ final class AccountsTest extends TestCase
 
         $this->get($url)->assertForbidden();
         $this->patch($url, $payload)->assertForbidden();
+    }
+
+    public function test_each_owner_can_delete_their_own_account_but_cannot_delete_the_other_account(): void
+    {
+        $first = $this->createUser('first@example.test');
+        $second = $this->createUser('second@example.test');
+
+        $this->signIn($first);
+        $firstId = $this->postJson('/api/accounts', ['name' => 'First wallet', 'opening_balance' => '12.34'])
+            ->assertCreated()->json('data.id');
+
+        $this->signIn($second);
+        $secondId = $this->postJson('/api/accounts', ['name' => 'Second wallet', 'opening_balance' => '0.00'])
+            ->assertCreated()->json('data.id');
+
+        $firstUrl = '/api/accounts/'.$firstId;
+        $secondUrl = '/api/accounts/'.$secondId;
+        $this->deleteJson($firstUrl)->assertNotFound()->assertDontSee('First wallet')->assertDontSee('12.34');
+        $this->assertDatabaseHas('accounts', ['id' => $firstId, 'user_id' => $first->getKey()]);
+
+        $this->signIn($first);
+        $this->deleteJson($secondUrl)->assertNotFound();
+        $this->assertDatabaseHas('accounts', ['id' => $secondId, 'user_id' => $second->getKey()]);
+        $this->deleteJson($firstUrl)->assertNoContent();
+        $this->deleteJson($firstUrl)->assertNotFound();
+        $this->getJson('/api/accounts')->assertOk()->assertExactJson(['data' => []]);
+        $this->assertDatabaseMissing('accounts', ['id' => $firstId]);
+
+        $this->signIn($second);
+        $this->deleteJson($secondUrl)->assertNoContent();
+        $this->getJson('/api/accounts')->assertOk()->assertExactJson(['data' => []]);
+        $this->assertDatabaseMissing('accounts', ['id' => $secondId]);
+    }
+
+    public function test_account_deletion_requires_a_verified_session(): void
+    {
+        $owner = $this->createUser('unverified@example.test', verified: false);
+        $account = new Account(['name' => 'Wallet', 'opening_balance' => '10.25']);
+        $account->user_id = $owner->getKey();
+        $account->save();
+        $url = '/api/accounts/'.$account->getKey();
+
+        $this->delete($url)->assertUnauthorized();
+
+        $this->signIn($owner);
+        $this->delete($url)->assertForbidden();
+        $this->assertModelExists($account);
     }
 
     private function signIn(User $user): void
