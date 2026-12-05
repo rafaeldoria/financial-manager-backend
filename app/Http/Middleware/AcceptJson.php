@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Modules\Accounts\Http\Middleware;
+namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
@@ -10,7 +10,6 @@ final class AcceptJson
 {
     public function handle(Request $request, Closure $next): Response
     {
-        // Use JSON authentication and verification errors for every Accounts API client.
         $request->headers->set('Accept', 'application/json');
 
         return $next($request);
