@@ -6,16 +6,16 @@ use App\Modules\Accounts\Models\Account;
 use App\Modules\Identity\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Hash;
 use RuntimeException;
+use Tests\Concerns\UsesBrowserSession;
 use Tests\TestCase;
 
 final class AccountsTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase, UsesBrowserSession;
 
     public function test_verified_user_can_create_and_reload_accounts_with_exact_balances(): void
     {
@@ -312,8 +312,12 @@ final class AccountsTest extends TestCase
 
     private function signIn(User $user): void
     {
-        Auth::forgetGuards();
-        $this->actingAs($user, 'web');
+        $this->signInBrowser($user, 'test-only passphrase');
+
+        if ($user->hasVerifiedEmail()) {
+            $context = $this->getJson('/api/accounts')->assertOk()->headers->get('X-Session-Context');
+            $this->withHeader('X-Session-Context', $context);
+        }
     }
 
     private function createUser(string $email, bool $verified = true): User

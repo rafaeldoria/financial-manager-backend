@@ -15,6 +15,8 @@ final class IdentityServiceProvider extends ServiceProvider
     {
         Sanctum::getAccessTokenFromRequestUsing(static fn () => null);
 
+        RateLimiter::for('register', fn (Request $request) => Limit::perMinute(5)->by($request->ip()));
+
         RateLimiter::for('login', fn (Request $request) => Limit::perMinute(5)
             ->by($request->ip())
             ->after(fn (Response $response) => $response->getStatusCode() === Response::HTTP_UNAUTHORIZED));
