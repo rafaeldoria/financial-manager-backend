@@ -49,6 +49,7 @@ The SPA gets `GET /sanctum/csrf-cookie` from its origin to initialize the sessio
 | `201 Created` | Empty response. The account is created with an unverified email and the visitor remains signed out. |
 | `422 Unprocessable Content` | Laravel's JSON validation response contains `message` and an `errors` object with message arrays keyed by field. Email uniqueness is case-insensitive. |
 | `419` | Laravel rejected the request for missing or invalid CSRF protection. |
+| `429` | The client IP exceeded five registration attempts per minute. Wait according to `Retry-After`. |
 
 Passwords are hashed with Laravel. The form accepts at least 8 characters and at most 72 bytes, excluding null characters. Run the migration and open the SPA at `/register`.
 
@@ -69,6 +70,8 @@ Use the same CSRF cookie and JSON headers as registration. Send `POST /api/login
 The limiter uses Laravel's resolved client IP. Requests through the local Vite proxy share its IP and quota.
 
 ## Financial accounts
+
+Successful Accounts and Categories reads return an `X-Session-Context` header. Send that value with writes based on the read, alongside the standard CSRF header. A missing or stale context returns `409` for an authenticated, verified user. Discard the previous data and reload before allowing another write.
 
 Use the same-origin Sanctum session established by login. Both endpoints require a verified email. For creation, send the CSRF cookie and header described under [Registration](#registration).
 

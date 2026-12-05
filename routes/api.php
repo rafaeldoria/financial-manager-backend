@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\AcceptJson;
+use App\Http\Middleware\RequireSessionContext;
 use App\Modules\Accounts\Http\Controllers\AccountController;
 use App\Modules\Entries\Http\Controllers\CategoryController;
 use App\Modules\Identity\Http\Controllers\CurrentUserController;
@@ -22,7 +23,7 @@ Route::get('/health', function () {
 Route::get('/time-zones', ListTimeZonesController::class);
 Route::get('/user', CurrentUserController::class)->middleware('auth:sanctum');
 
-Route::middleware([AcceptJson::class, 'auth:sanctum', 'verified'])->group(function (): void {
+Route::middleware([AcceptJson::class, 'auth:sanctum', 'verified', RequireSessionContext::class])->group(function (): void {
     Route::get('/categories', [CategoryController::class, 'index']);
     Route::post('/categories', [CategoryController::class, 'store']);
     Route::get('/categories/{category}', [CategoryController::class, 'show'])->whereNumber('category');
