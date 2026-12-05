@@ -24,4 +24,6 @@ Route::get('/user', CurrentUserController::class)->middleware('auth:sanctum');
 Route::middleware([AcceptJson::class, 'auth:sanctum', 'verified'])->group(function (): void {
     Route::get('/accounts', [AccountController::class, 'index']);
     Route::post('/accounts', [AccountController::class, 'store']);
+    Route::get('/accounts/{account}', [AccountController::class, 'show'])->whereNumber('account');
+    Route::patch('/accounts/{account}', [AccountController::class, 'update'])->whereNumber('account');
 });

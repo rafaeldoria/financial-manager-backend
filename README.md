@@ -80,3 +80,12 @@ Use the same-origin Sanctum session established by login. Both endpoints require
 Each returned account has `id`, `name`, and `current_balance`. Amounts are BRL decimal strings with exactly two decimal places and a period separator. For example, send `"opening_balance": "1234.56"`. Negative values and zero are accepted. The name is required and limited to 255 characters. The amount accepts up to 13 digits before the decimal separator. Laravel derives the owner from the authenticated session and rejects a supplied `user_id`. For this slice, the current balance equals the persisted opening balance.
 
 Both endpoints return `401` for guests and `403` for signed-in users with unverified email. Invalid input returns Laravel's `422` field errors. Writes use Laravel's CSRF protection and may return `419` when verification fails.
+
+### Edit a financial account
+
+| Request | Success response |
+| --- | --- |
+| `GET /api/accounts/{account}` | `200 OK` with the owner's account in `data`, including `opening_balance` for the edit form. |
+| `PATCH /api/accounts/{account}` | `200 OK` with the updated account in the same shape. Send at least one of `name` and `opening_balance`. Omitted fields keep their existing values. |
+
+These endpoints retain the same verified-email requirement, validation rules, and CSRF protection for writes. A missing account or an account owned by another user returns `404`. An opening-balance change is allowed for the accounts in this slice, which have no persisted financial links. Slices that introduce those links must enforce opening-balance eligibility before enabling their flows.
