@@ -2,7 +2,7 @@
 
 namespace App\Modules\Accounts\Http\Controllers;
 
-use App\Modules\Accounts\Http\Requests\StoreAccountRequest;
+use App\Modules\Accounts\Http\Requests\SaveAccountRequest;
 use App\Modules\Accounts\Models\Account;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -15,8 +15,7 @@ final class AccountController
     public function index(Request $request): JsonResponse
     {
         try {
-            $accounts = Account::query()
-                ->where('user_id', $request->user()->getAuthIdentifier())
+            $accounts = Account::forOwner($request->user()->getAuthIdentifier())
                 ->orderByDesc('id')
                 ->get(['id', 'name', 'opening_balance']);
         } catch (QueryException) {
@@ -28,7 +27,7 @@ final class AccountController
         ]);
     }
 
-    public function store(StoreAccountRequest $request): JsonResponse
+    public function store(SaveAccountRequest $request): JsonResponse
     {
         $account = new Account($request->safe()->only(['name', 'opening_balance']));
         $account->user_id = $request->user()->getAuthIdentifier();
@@ -41,6 +40,37 @@ final class AccountController
         }
 
         return response()->json(['data' => $this->accountData($account)], Response::HTTP_CREATED);
+    }
+
+    public function show(Request $request, string $account): JsonResponse
+    {
+        $ownedAccount = Account::forOwner($request->user()->getAuthIdentifier())->findOrFail($account);
+
+        return $this->accountDetails($ownedAccount);
+    }
+
+    public function update(SaveAccountRequest $request): JsonResponse
+    {
+        $account = $request->account();
+        $account->fill($request->safe()->only(['name', 'opening_balance']));
+
+        try {
+            $account->save();
+            $account->refresh();
+        } catch (QueryException) {
+            // The update bindings can contain the account name and opening balance.
+            throw new RuntimeException('Unable to update the financial account.');
+        }
+
+        return $this->accountDetails($account);
+    }
+
+    private function accountDetails(Account $account): JsonResponse
+    {
+        return response()->json(['data' => [
+            ...$this->accountData($account),
+            'opening_balance' => $account->opening_balance,
+        ]], headers: ['Cache-Control' => 'private, no-store']);
     }
 
     private function accountData(Account $account): array

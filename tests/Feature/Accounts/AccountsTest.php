@@ -130,6 +130,128 @@ final class AccountsTest extends TestCase
         $this->assertDatabaseCount('accounts', 0);
     }
 
+    public function test_owner_can_reload_details_and_update_each_field_independently(): void
+    {
+        $user = $this->createUser('verified@example.test');
+        $this->signIn($user);
+        $account = $this->postJson('/api/accounts', ['name' => 'Checking', 'opening_balance' => '123.45'])
+            ->assertCreated()->json('data');
+        $url = '/api/accounts/'.$account['id'];
+
+        $this->getJson($url)->assertOk()->assertExactJson(['data' => [
+            ...$account,
+            'opening_balance' => '123.45',
+        ]]);
+
+        $this->patchJson($url, ['name' => 'Everyday checking'])->assertOk()->assertExactJson(['data' => [
+            ...$account,
+            'name' => 'Everyday checking',
+            'opening_balance' => '123.45',
+        ]]);
+        $this->assertDatabaseHas('accounts', [
+            'id' => $account['id'],
+            'user_id' => $user->getKey(),
+            'name' => 'Everyday checking',
+            'opening_balance' => '123.45',
+        ]);
+
+        foreach (['-9999999999999.99', '0.00'] as $amount) {
+            $expected = ['id' => $account['id'], 'name' => 'Everyday checking', 'current_balance' => $amount];
+            $this->patchJson($url, ['opening_balance' => $amount])->assertOk()
+                ->assertExactJson(['data' => [...$expected, 'opening_balance' => $amount]]);
+            $this->getJson($url)->assertOk()
+                ->assertExactJson(['data' => [...$expected, 'opening_balance' => $amount]]);
+            $this->getJson('/api/accounts')->assertOk()->assertExactJson(['data' => [$expected]]);
+            $this->assertDatabaseHas('accounts', ['id' => $account['id'], 'opening_balance' => $amount]);
+        }
+    }
+
+    public function test_invalid_updates_keep_the_saved_name_and_opening_balance(): void
+    {
+        $user = $this->createUser('verified@example.test');
+        $this->signIn($user);
+        $account = $this->postJson('/api/accounts', ['name' => 'Wallet', 'opening_balance' => '10.25'])
+            ->assertCreated()->json('data');
+        $url = '/api/accounts/'.$account['id'];
+
+        foreach ([
+            [[], 'name'],
+            [['name' => '   ', 'opening_balance' => '0.00'], 'name'],
+            [['name' => str_repeat('a', 256)], 'name'],
+            [['name' => 'New name', 'opening_balance' => '1.234'], 'opening_balance'],
+            [['name' => 'New name', 'opening_balance' => null], 'opening_balance'],
+            [['name' => 'New name', 'opening_balance' => 1.23], 'opening_balance'],
+            [['name' => 'New name', 'user_id' => $user->getKey()], 'user_id'],
+        ] as [$payload, $field]) {
+            $this->patchJson($url, $payload)->assertUnprocessable()->assertJsonValidationErrors($field);
+        }
+
+        $this->getJson($url)->assertOk()->assertExactJson(['data' => [
+            ...$account,
+            'opening_balance' => '10.25',
+        ]]);
+        $this->assertDatabaseHas('accounts', [
+            'id' => $account['id'],
+            'user_id' => $user->getKey(),
+            'name' => 'Wallet',
+            'opening_balance' => '10.25',
+        ]);
+    }
+
+    public function test_each_owner_can_edit_their_account_but_cannot_load_or_edit_the_other_account(): void
+    {
+        $first = $this->createUser('first@example.test');
+        $second = $this->createUser('second@example.test');
+
+        $this->signIn($first);
+        $firstId = $this->postJson('/api/accounts', ['name' => 'First wallet', 'opening_balance' => '12.34'])
+            ->assertCreated()->json('data.id');
+
+        $this->signIn($second);
+        $secondId = $this->postJson('/api/accounts', ['name' => 'Second wallet', 'opening_balance' => '56.78'])
+            ->assertCreated()->json('data.id');
+
+        $firstUrl = '/api/accounts/'.$firstId;
+        $secondUrl = '/api/accounts/'.$secondId;
+        $this->getJson($firstUrl)->assertNotFound()->assertDontSee('First wallet')->assertDontSee('12.34');
+        $this->patchJson($firstUrl, ['name' => 'Wrong owner'])->assertNotFound();
+        $this->patchJson($firstUrl, ['name' => ''])->assertNotFound();
+        $this->patchJson($secondUrl, ['name' => 'Second updated', 'opening_balance' => '1.01'])->assertOk();
+
+        $this->signIn($first);
+        $this->getJson($secondUrl)->assertNotFound()->assertDontSee('Second updated')->assertDontSee('1.01');
+        $this->patchJson($secondUrl, ['opening_balance' => '99.99'])->assertNotFound();
+        $this->getJson($firstUrl)->assertOk()->assertJsonPath('data.name', 'First wallet');
+        $this->patchJson($firstUrl, ['name' => 'First updated'])->assertOk();
+
+        $this->assertDatabaseHas('accounts', [
+            'id' => $firstId,
+            'user_id' => $first->getKey(),
+            'name' => 'First updated',
+            'opening_balance' => '12.34',
+        ]);
+        $this->assertDatabaseHas('accounts', [
+            'id' => $secondId,
+            'user_id' => $second->getKey(),
+            'name' => 'Second updated',
+            'opening_balance' => '1.01',
+        ]);
+    }
+
+    public function test_account_detail_and_update_require_a_verified_session(): void
+    {
+        $url = '/api/accounts/1';
+        $payload = ['name' => 'Wallet'];
+
+        $this->get($url)->assertUnauthorized();
+        $this->patch($url, $payload)->assertUnauthorized();
+
+        $this->signIn($this->createUser('unverified@example.test', verified: false));
+
+        $this->get($url)->assertForbidden();
+        $this->patch($url, $payload)->assertForbidden();
+    }
+
     private function signIn(User $user): void
     {
         Auth::forgetGuards();
