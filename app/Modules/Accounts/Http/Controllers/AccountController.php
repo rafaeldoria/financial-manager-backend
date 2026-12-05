@@ -92,6 +92,7 @@ final class AccountController
             'id' => $account->getKey(),
             'name' => $account->name,
             'current_balance' => $account->currentBalance(),
+            'status' => 'active',
         ];
     }
 }

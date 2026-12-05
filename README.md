@@ -81,6 +81,8 @@ Each returned account has `id`, `name`, and `current_balance`. Amounts are BRL d
 
 Both endpoints return `401` for guests and `403` for signed-in users with unverified email. Invalid input returns Laravel's `422` field errors. Writes use Laravel's CSRF protection and may return `419` when verification fails.
 
+Account responses also include `status`. In this increment all accounts are `active`, including unlinked accounts with a zero balance. Archive and reactivation operations are deferred to the [ACCOUNTS-004 future integrations](../TASKS.md#accounts-004--archive-and-reactivate-a-financial-account).
+
 ### Edit a financial account
 
 | Request | Success response |

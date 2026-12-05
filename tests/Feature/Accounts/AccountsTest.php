@@ -33,7 +33,12 @@ final class AccountsTest extends TestCase
             $response = $this->postJson('/api/accounts', ['name' => $name, 'opening_balance' => $amount])
                 ->assertCreated();
 
-            $data = ['id' => $response->json('data.id'), 'name' => $name, 'current_balance' => $amount];
+            $data = [
+                'id' => $response->json('data.id'),
+                'name' => $name,
+                'current_balance' => $amount,
+                'status' => 'active',
+            ];
             $response->assertExactJson(['data' => $data]);
             $this->assertDatabaseHas('accounts', [
                 'id' => $data['id'],
@@ -54,7 +59,7 @@ final class AccountsTest extends TestCase
 
         $this->signIn($first);
         $firstAccount = $this->postJson('/api/accounts', ['name' => 'First wallet', 'opening_balance' => '12.34'])
-            ->assertCreated()->json('data');
+            ->assertCreated()->assertJsonPath('data.status', 'active')->json('data');
 
         $this->signIn($second);
         $this->getJson('/api/accounts')->assertOk()->assertExactJson(['data' => []]);
@@ -64,7 +69,7 @@ final class AccountsTest extends TestCase
             'user_id' => $first->getKey(),
         ])->assertUnprocessable()->assertJsonValidationErrors('user_id');
         $secondAccount = $this->postJson('/api/accounts', ['name' => 'Second wallet', 'opening_balance' => '-56.78'])
-            ->assertCreated()->json('data');
+            ->assertCreated()->assertJsonPath('data.status', 'active')->json('data');
         $this->getJson('/api/accounts')
             ->assertOk()->assertExactJson(['data' => [$secondAccount]]);
         $this->getJson('/api/accounts?user_id='.$first->getKey())
@@ -157,7 +162,12 @@ final class AccountsTest extends TestCase
         ]);
 
         foreach (['-9999999999999.99', '0.00'] as $amount) {
-            $expected = ['id' => $account['id'], 'name' => 'Everyday checking', 'current_balance' => $amount];
+            $expected = [
+                'id' => $account['id'],
+                'name' => 'Everyday checking',
+                'current_balance' => $amount,
+                'status' => 'active',
+            ];
             $this->patchJson($url, ['opening_balance' => $amount])->assertOk()
                 ->assertExactJson(['data' => [...$expected, 'opening_balance' => $amount]]);
             $this->getJson($url)->assertOk()
