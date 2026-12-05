@@ -1,5 +1,7 @@
 <?php
 
+use App\Modules\Accounts\Http\Controllers\AccountController;
+use App\Modules\Accounts\Http\Middleware\AcceptJson;
 use App\Modules\Identity\Http\Controllers\CurrentUserController;
 use App\Modules\Identity\Http\Controllers\ListTimeZonesController;
 use Illuminate\Database\QueryException;
@@ -18,3 +20,8 @@ Route::get('/health', function () {
 
 Route::get('/time-zones', ListTimeZonesController::class);
 Route::get('/user', CurrentUserController::class)->middleware('auth:sanctum');
+
+Route::middleware([AcceptJson::class, 'auth:sanctum', 'verified'])->group(function (): void {
+    Route::get('/accounts', [AccountController::class, 'index']);
+    Route::post('/accounts', [AccountController::class, 'store']);
+});

@@ -2,9 +2,10 @@
 
 namespace App\Modules\Identity\Models;
 
+use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 
-final class User extends Authenticatable
+final class User extends Authenticatable implements MustVerifyEmail
 {
     protected $fillable = ['email', 'password'];
 

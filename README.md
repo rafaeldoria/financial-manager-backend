@@ -67,3 +67,16 @@ Use the same CSRF cookie and JSON headers as registration. Send `POST /api/login
 `GET /api/user` returns `200 OK` with an object containing the current user's `email`.
 
 The limiter uses Laravel's resolved client IP. Requests through the local Vite proxy share its IP and quota.
+
+## Financial accounts
+
+Use the same-origin Sanctum session established by login. Both endpoints require a verified email. For creation, send the CSRF cookie and header described under [Registration](#registration).
+
+| Request | Success response |
+| --- | --- |
+| `GET /api/accounts` | `200 OK` with a `data` array containing the signed-in user's accounts, newest first. |
+| `POST /api/accounts` | `201 Created` with the created account in `data`. Send a JSON object containing `name` and `opening_balance`. |
+
+Each returned account has `id`, `name`, and `current_balance`. Amounts are BRL decimal strings with exactly two decimal places and a period separator. For example, send `"opening_balance": "1234.56"`. Negative values and zero are accepted. The name is required and limited to 255 characters. The amount accepts up to 13 digits before the decimal separator. Laravel derives the owner from the authenticated session and rejects a supplied `user_id`. For this slice, the current balance equals the persisted opening balance.
+
+Both endpoints return `401` for guests and `403` for signed-in users with unverified email. Invalid input returns Laravel's `422` field errors. Writes use Laravel's CSRF protection and may return `419` when verification fails.
