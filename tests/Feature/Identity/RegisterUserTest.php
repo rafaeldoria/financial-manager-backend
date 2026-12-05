@@ -19,6 +19,23 @@ final class RegisterUserTest extends TestCase
 
     private const PASSWORD = 'testpass';
 
+    public function test_registration_limits_attempts_before_creating_an_account(): void
+    {
+        $this->freezeTime();
+
+        for ($attempt = 0; $attempt < 5; $attempt++) {
+            $this->postJson('/api/register', [])->assertUnprocessable();
+        }
+
+        $credentials = ['email' => 'first@example.test', 'password' => self::PASSWORD];
+        $this->postJson('/api/register', $credentials)->assertTooManyRequests()->assertHeader('Retry-After', '60');
+        $this->assertDatabaseEmpty('users');
+
+        $this->travel(61)->seconds();
+        $this->postJson('/api/register', $credentials)->assertNoContent(201);
+        $this->assertDatabaseCount('users', 1);
+    }
+
     public function test_registration_uses_the_csrf_cookie_and_creates_an_unverified_account(): void
     {
         // Exercise the real CSRF middleware, which Laravel bypasses in the testing environment.

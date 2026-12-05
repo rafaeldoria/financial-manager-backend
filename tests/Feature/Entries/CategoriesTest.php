@@ -4,13 +4,13 @@ namespace Tests\Feature\Entries;
 
 use App\Modules\Identity\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Tests\Concerns\UsesBrowserSession;
 use Tests\TestCase;
 
 final class CategoriesTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase, UsesBrowserSession;
 
     public function test_two_verified_users_share_the_complete_predefined_catalog(): void
     {
@@ -211,14 +211,12 @@ final class CategoriesTest extends TestCase
 
     public function test_category_deletion_requires_a_verified_session(): void
     {
+        $this->deleteJson('/api/categories/1', ['confirmed' => true])->assertUnauthorized();
+
         $owner = $this->createUser('verified@example.test');
         $this->signIn($owner);
         $category = $this->createCategory('Private category', 'expense');
         $url = '/api/categories/'.$category['id'];
-
-        Auth::forgetGuards();
-        Auth::shouldUse('web');
-        $this->deleteJson($url, ['confirmed' => true])->assertUnauthorized();
 
         $this->signIn($this->createUser('unverified@example.test', verified: false));
         $this->deleteJson($url, ['confirmed' => true])->assertForbidden();
@@ -238,8 +236,12 @@ final class CategoriesTest extends TestCase
 
     private function signIn(User $user): void
     {
-        Auth::forgetGuards();
-        $this->actingAs($user, 'web');
+        $this->signInBrowser($user, 'test-only passphrase');
+
+        if ($user->hasVerifiedEmail()) {
+            $context = $this->getJson('/api/categories')->assertOk()->headers->get('X-Session-Context');
+            $this->withHeader('X-Session-Context', $context);
+        }
     }
 
     private function createUser(string $email, bool $verified = true): User
