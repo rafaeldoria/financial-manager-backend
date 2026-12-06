@@ -2,9 +2,9 @@
 
 namespace App\Modules\Accounts\Http\Controllers;
 
+use App\Modules\Accounts\AccountMovements;
 use App\Modules\Accounts\Http\Requests\SaveAccountRequest;
 use App\Modules\Accounts\Models\Account;
-use App\Modules\Entries\PublicApi\EntryFacts;
 use Brick\Math\BigDecimal;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -16,7 +16,7 @@ use RuntimeException;
 
 final class AccountController
 {
-    public function __construct(private readonly EntryFacts $entries) {}
+    public function __construct(private readonly AccountMovements $movements) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -25,7 +25,7 @@ final class AccountController
         try {
             $data = DB::transaction(function () use ($userId) {
                 $accounts = Account::forOwner($userId)->orderByDesc('id')->get();
-                $facts = $this->entries->forAccounts($userId, $accounts->modelKeys(), $this->today());
+                $facts = $this->movements->forAccounts($userId, $accounts->modelKeys(), $this->today());
 
                 return $accounts->map(fn (Account $account) => $this->accountData($account, $facts[$account->getKey()] ?? null));
             });
@@ -57,7 +57,7 @@ final class AccountController
 
         return DB::transaction(function () use ($userId, $account): JsonResponse {
             $ownedAccount = Account::forOwner($userId)->findOrFail($account);
-            $facts = $this->entries->forAccounts($userId, [(int) $account], $this->today());
+            $facts = $this->movements->forAccounts($userId, [(int) $account], $this->today());
 
             return $this->details($ownedAccount, $facts[(int) $account] ?? null);
         });
@@ -69,7 +69,7 @@ final class AccountController
 
         return $this->withLockedAccount($request, $account, function (Account $owned, ?array $facts) use ($fields): JsonResponse {
             if ($facts !== null && array_key_exists('opening_balance', $fields)) {
-                throw ValidationException::withMessages(['opening_balance' => 'The opening balance cannot change while the account has financial entries.']);
+                throw ValidationException::withMessages(['opening_balance' => 'The opening balance cannot change while the account has financial movements.']);
             }
 
             $owned->fill($fields)->save();
@@ -83,7 +83,7 @@ final class AccountController
     {
         return $this->withLockedAccount($request, $account, function (Account $owned, ?array $facts): Response {
             if ($facts !== null) {
-                throw ValidationException::withMessages(['account' => 'This account has financial entries and cannot be deleted.']);
+                throw ValidationException::withMessages(['account' => 'This account has financial movements and cannot be deleted.']);
             }
 
             $owned->delete();
@@ -96,7 +96,7 @@ final class AccountController
     {
         return $this->withLockedAccount($request, $account, function (Account $owned, ?array $facts): JsonResponse {
             if ($owned->archived || $facts === null || $facts['pending'] || ! $this->balance($owned, $facts)->isZero()) {
-                throw ValidationException::withMessages(['account' => 'Only an active account with financial entries, a zero current balance and no pending entries can be archived.']);
+                throw ValidationException::withMessages(['account' => 'Only an active account with financial movements, a zero current balance and no pending entries can be archived.']);
             }
 
             $owned->archived = true;
@@ -133,7 +133,7 @@ final class AccountController
         try {
             return DB::transaction(function () use ($userId, $account, $operation) {
                 $owned = Account::forOwner($userId)->lockForUpdate()->findOrFail($account);
-                $facts = $this->entries->forAccounts($userId, [(int) $account], $this->today());
+                $facts = $this->movements->forAccounts($userId, [(int) $account], $this->today());
 
                 return $operation($owned, $facts[(int) $account] ?? null);
             }, 3);

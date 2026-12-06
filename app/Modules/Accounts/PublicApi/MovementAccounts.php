@@ -2,14 +2,14 @@
 
 namespace App\Modules\Accounts\PublicApi;
 
+use App\Modules\Accounts\AccountMovements;
 use App\Modules\Accounts\Models\Account;
-use App\Modules\Entries\PublicApi\EntryFacts;
 use Brick\Math\BigDecimal;
 use Illuminate\Validation\ValidationException;
 
 final class MovementAccounts
 {
-    public function __construct(private readonly EntryFacts $entries) {}
+    public function __construct(private readonly AccountMovements $movements) {}
 
     /** @param list<int> $accountIds */
     public function lockActive(int|string $userId, array $accountIds): void
@@ -28,7 +28,7 @@ final class MovementAccounts
     public function balanceAfterPayment(int|string $userId, int $accountId, string $amount, string $previousAmount, string $today): BigDecimal
     {
         $account = Account::forOwner($userId)->lockForUpdate()->findOrFail($accountId);
-        $facts = $this->entries->forAccounts($userId, [$accountId], $today);
+        $facts = $this->movements->forAccounts($userId, [$accountId], $today);
 
         return $account->balanceWith($facts[$accountId]['total'] ?? '0.00')->plus($previousAmount)->minus($amount);
     }

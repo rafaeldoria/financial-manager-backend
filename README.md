@@ -132,3 +132,11 @@ Accounts include `can_archive`; detail also includes `opening_balance_editable`.
 Every expense creation requires a UUID in `submission_id`. Retry a submission with the same UUID and editable fields. A replay returns the existing expense with `200`. Reusing a UUID with different fields or after deleting its expense returns `422`. Use a fresh UUID for each separate purchase, even when the details match.
 
 A payment that would leave the account negative returns `422` with `code: "negative_balance"` and `resulting_balance` as a decimal string. After the user confirms, repeat the payment with this value in `confirmed_balance`. The server rechecks the resulting balance and shows another confirmation if it is negative and has changed. Declining the confirmation leaves the expense and balance intact. Delete with `DELETE /api/expenses/{id}` and `{"confirmed": true}`.
+
+### Transfers
+
+`GET /api/transfers?page=1` returns up to 20 transfers in `data.items`, with `data.page` and `data.has_more`. Each transfer appears once with its ID, source and destination account IDs, exact amount, and operation date. `GET /api/transfers/{id}` returns its details.
+
+Use `POST /api/transfers` to create and `PATCH /api/transfers/{id}` to replace a transfer. Supply `source_account_id`, `destination_account_id`, a positive BRL decimal string `amount`, and `operation_date` as `YYYY-MM-DD` on or before today in `America/Sao_Paulo`. Both accounts must be distinct, owned and active. `DELETE /api/transfers/{id}` requires `{"confirmed": true}` and returns `204`. All transfer operations retain the verified session, CSRF, and `X-Session-Context` conventions.
+
+A change that reduces an affected account's balance below zero returns `422` with `code: "negative_balance"` and `resulting_balances`, keyed by account ID. After the user confirms, resend that map in `confirmed_balances`. The server checks the current result again while holding the account locks. A transfer protects both account links from deletion and opening-balance changes. An eligible archived account keeps its transfer history and must be reactivated before it can participate in a transfer or correction.

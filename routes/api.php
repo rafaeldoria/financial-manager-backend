@@ -4,6 +4,7 @@ use App\Http\Controllers\EntryController;
 use App\Http\Middleware\AcceptJson;
 use App\Http\Middleware\RequireSessionContext;
 use App\Modules\Accounts\Http\Controllers\AccountController;
+use App\Modules\Accounts\Http\Controllers\TransferController;
 use App\Modules\Entries\Http\Controllers\CategoryController;
 use App\Modules\Identity\Http\Controllers\CurrentUserController;
 use App\Modules\Identity\Http\Controllers\ListTimeZonesController;
@@ -39,6 +40,12 @@ Route::middleware([AcceptJson::class, 'auth:sanctum', 'verified', RequireSession
 
     Route::post('/accounts/{account}/archive', [AccountController::class, 'archive'])->whereNumber('account');
     Route::post('/accounts/{account}/reactivate', [AccountController::class, 'reactivate'])->whereNumber('account');
+
+    Route::get('/transfers', [TransferController::class, 'index']);
+    Route::post('/transfers', [TransferController::class, 'store']);
+    Route::get('/transfers/{transfer}', [TransferController::class, 'show'])->whereNumber('transfer');
+    Route::patch('/transfers/{transfer}', [TransferController::class, 'update'])->whereNumber('transfer');
+    Route::delete('/transfers/{transfer}', [TransferController::class, 'destroy'])->whereNumber('transfer');
 
     foreach (['income' => 'income', 'expenses' => 'expense'] as $path => $type) {
         Route::get('/'.$path, [EntryController::class, 'index'])->defaults('type', $type);
