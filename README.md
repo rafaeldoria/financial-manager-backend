@@ -93,7 +93,7 @@ Account responses also include `status`. In this increment all accounts are `act
 | `GET /api/accounts/{account}` | `200 OK` with the owner's account in `data`, including `opening_balance` for the edit form. |
 | `PATCH /api/accounts/{account}` | `200 OK` with the updated account in the same shape. Send at least one of `name` and `opening_balance`. Omitted fields keep their existing values. |
 
-These endpoints retain the same verified-email requirement, validation rules, and CSRF protection for writes. A missing account or an account owned by another user returns `404`. An opening-balance change is allowed for the accounts in this slice, which have no persisted financial links. Slices that introduce those links must enforce opening-balance eligibility before enabling their flows.
+These endpoints retain the same verified-email requirement, validation rules, and CSRF protection for writes. A missing account or an account owned by another user returns `404`. An opening-balance change is allowed while the account has no financial links. A linked account still accepts a separate name update.
 
 ### Delete a financial account
 
@@ -116,3 +116,19 @@ Each category contains `id`, `name`, `type` and `origin` (`predefined` or `custo
 Both routes return `404` for unknown IDs, predefined categories, and custom categories belonging to another user.
 
 Send `DELETE /api/categories/{id}` with JSON `{"confirmed": true}` after the user confirms. The request uses the verified session and CSRF protection for writes. An owned custom category is removed with `204 No Content`. Missing or invalid confirmation returns `422` without deleting it. Unknown IDs, predefined categories, and another user's custom categories return `404`.
+
+### Income
+
+`GET /api/income?page=1` returns `data.items`, `data.page` and `data.has_more`. Each page contains up to 20 entries, newest ID first. `GET /api/income/{id}` returns one entry. Reads and writes apply the same verified session, CSRF, and `X-Session-Context` rules as Accounts.
+
+Send `POST /api/income` to create or `PATCH /api/income/{id}` to replace editable fields. Supply `description`, positive BRL `amount` as a decimal string such as `"12.34"`, `account_id`, `category_id`, and `expected_date` as `YYYY-MM-DD`. Creation defaults to `status: "pending"`; updates require a status. Use `"received"` with an `actual_date` on or before today to record receipt. Pending clears the actual date. A pending response includes `due` (`overdue`, `today`, or `future`) based on `America/Sao_Paulo`. Confirm deletion with `DELETE /api/income/{id}` and `{"confirmed": true}`. Missing or inaccessible IDs return `404`, invalid fields or references return `422`, and successful deletion returns `204`.
+
+Accounts include `can_archive`; detail also includes `opening_balance_editable`. Linked income prevents account deletion, opening-balance changes, and deletion of its category. `POST /api/accounts/{id}/archive` and `POST /api/accounts/{id}/reactivate` return updated account details. Archiving requires financial links, a zero current balance, and no pending entries. Archived accounts retain their history and must be reactivated before entry changes.
+
+### Expenses
+
+`GET /api/expenses` and `GET /api/expenses/{id}` use the Income pagination and response format. Use the same fields for `POST /api/expenses` and `PATCH /api/expenses/{id}`, with `status: "paid"` and an actual payment date to record payment. Creation defaults to pending. A single-payment card purchase is one pending expense and is settled through its own detail. Both pending and paid expenses protect account and category links and block opening-balance changes. Pending expenses prevent archival.
+
+Every expense creation requires a UUID in `submission_id`. Retry a submission with the same UUID and editable fields. A replay returns the existing expense with `200`. Reusing a UUID with different fields or after deleting its expense returns `422`. Use a fresh UUID for each separate purchase, even when the details match.
+
+A payment that would leave the account negative returns `422` with `code: "negative_balance"` and `resulting_balance` as a decimal string. After the user confirms, repeat the payment with this value in `confirmed_balance`. The server rechecks the resulting balance and shows another confirmation if it is negative and has changed. Declining the confirmation leaves the expense and balance intact. Delete with `DELETE /api/expenses/{id}` and `{"confirmed": true}`.

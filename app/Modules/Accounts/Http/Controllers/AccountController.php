@@ -4,27 +4,36 @@ namespace App\Modules\Accounts\Http\Controllers;
 
 use App\Modules\Accounts\Http\Requests\SaveAccountRequest;
 use App\Modules\Accounts\Models\Account;
+use App\Modules\Entries\PublicApi\EntryFacts;
+use Brick\Math\BigDecimal;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 final class AccountController
 {
+    public function __construct(private readonly EntryFacts $entries) {}
+
     public function index(Request $request): JsonResponse
     {
+        $userId = $request->user()->getAuthIdentifier();
+
         try {
-            $accounts = Account::forOwner($request->user()->getAuthIdentifier())
-                ->orderByDesc('id')
-                ->get(['id', 'name', 'opening_balance']);
+            $data = DB::transaction(function () use ($userId) {
+                $accounts = Account::forOwner($userId)->orderByDesc('id')->get();
+                $facts = $this->entries->forAccounts($userId, $accounts->modelKeys(), $this->today());
+
+                return $accounts->map(fn (Account $account) => $this->accountData($account, $facts[$account->getKey()] ?? null));
+            });
         } catch (QueryException) {
             throw new RuntimeException('Unable to list financial accounts.');
         }
 
-        return response()->json(['data' => $accounts->map($this->accountData(...))], headers: [
-            'Cache-Control' => 'private, no-store',
-        ]);
+        return response()->json(['data' => $data], headers: ['Cache-Control' => 'private, no-store']);
     }
 
     public function store(SaveAccountRequest $request): JsonResponse
@@ -34,65 +43,134 @@ final class AccountController
 
         try {
             $account->save();
+            $account->refresh();
         } catch (QueryException) {
-            // The insert bindings contain the account name and opening balance.
             throw new RuntimeException('Unable to create the financial account.');
         }
 
-        return response()->json(['data' => $this->accountData($account)], Response::HTTP_CREATED);
+        return response()->json(['data' => $this->accountData($account, null)], Response::HTTP_CREATED);
     }
 
     public function show(Request $request, string $account): JsonResponse
     {
-        $ownedAccount = Account::forOwner($request->user()->getAuthIdentifier())->findOrFail($account);
+        $userId = $request->user()->getAuthIdentifier();
 
-        return $this->accountDetails($ownedAccount);
+        return DB::transaction(function () use ($userId, $account): JsonResponse {
+            $ownedAccount = Account::forOwner($userId)->findOrFail($account);
+            $facts = $this->entries->forAccounts($userId, [(int) $account], $this->today());
+
+            return $this->details($ownedAccount, $facts[(int) $account] ?? null);
+        });
     }
 
-    public function update(SaveAccountRequest $request): JsonResponse
+    public function update(SaveAccountRequest $request, string $account): JsonResponse
     {
-        $account = $request->account();
-        $account->fill($request->safe()->only(['name', 'opening_balance']));
+        $fields = $request->safe()->only(['name', 'opening_balance']);
 
-        try {
-            $account->save();
-            $account->refresh();
-        } catch (QueryException) {
-            // The update bindings can contain the account name and opening balance.
-            throw new RuntimeException('Unable to update the financial account.');
-        }
+        return $this->withLockedAccount($request, $account, function (Account $owned, ?array $facts) use ($fields): JsonResponse {
+            if ($facts !== null && array_key_exists('opening_balance', $fields)) {
+                throw ValidationException::withMessages(['opening_balance' => 'The opening balance cannot change while the account has financial entries.']);
+            }
 
-        return $this->accountDetails($account);
+            $owned->fill($fields)->save();
+            $owned->refresh();
+
+            return $this->details($owned, $facts);
+        });
     }
 
     public function destroy(Request $request, string $account): Response
     {
-        try {
-            $deleted = Account::forOwner($request->user()->getAuthIdentifier())->whereKey($account)->delete();
-        } catch (QueryException) {
-            throw new RuntimeException('Unable to delete the financial account.');
-        }
+        return $this->withLockedAccount($request, $account, function (Account $owned, ?array $facts): Response {
+            if ($facts !== null) {
+                throw ValidationException::withMessages(['account' => 'This account has financial entries and cannot be deleted.']);
+            }
 
-        abort_unless($deleted === 1, Response::HTTP_NOT_FOUND);
+            $owned->delete();
 
-        return response()->noContent();
+            return response()->noContent();
+        });
     }
 
-    private function accountDetails(Account $account): JsonResponse
+    public function archive(Request $request, string $account): JsonResponse
+    {
+        return $this->withLockedAccount($request, $account, function (Account $owned, ?array $facts): JsonResponse {
+            if ($owned->archived || $facts === null || $facts['pending'] || ! $this->balance($owned, $facts)->isZero()) {
+                throw ValidationException::withMessages(['account' => 'Only an active account with financial entries, a zero current balance and no pending entries can be archived.']);
+            }
+
+            $owned->archived = true;
+            $owned->save();
+
+            return $this->details($owned, $facts);
+        });
+    }
+
+    public function reactivate(Request $request, string $account): JsonResponse
+    {
+        return $this->withLockedAccount($request, $account, function (Account $owned, ?array $facts): JsonResponse {
+            if (! $owned->archived) {
+                throw ValidationException::withMessages(['account' => 'Only an archived account can be reactivated.']);
+            }
+
+            $owned->archived = false;
+            $owned->save();
+
+            return $this->details($owned, $facts);
+        });
+    }
+
+    /**
+     * @template T of JsonResponse|Response
+     *
+     * @param  callable(Account, ?array): T  $operation
+     * @return T
+     */
+    private function withLockedAccount(Request $request, string $account, callable $operation): JsonResponse|Response
+    {
+        $userId = $request->user()->getAuthIdentifier();
+
+        try {
+            return DB::transaction(function () use ($userId, $account, $operation) {
+                $owned = Account::forOwner($userId)->lockForUpdate()->findOrFail($account);
+                $facts = $this->entries->forAccounts($userId, [(int) $account], $this->today());
+
+                return $operation($owned, $facts[(int) $account] ?? null);
+            }, 3);
+        } catch (QueryException) {
+            throw new RuntimeException('Unable to change the financial account.');
+        }
+    }
+
+    private function details(Account $account, ?array $facts): JsonResponse
     {
         return response()->json(['data' => [
-            ...$this->accountData($account),
+            ...$this->accountData($account, $facts),
             'opening_balance' => $account->opening_balance,
+            'opening_balance_editable' => $facts === null,
         ]], headers: ['Cache-Control' => 'private, no-store']);
     }
 
-    private function accountData(Account $account): array
+    private function accountData(Account $account, ?array $facts): array
     {
+        $balance = $this->balance($account, $facts);
+
         return [
             'id' => $account->getKey(),
             'name' => $account->name,
-            'current_balance' => $account->currentBalance(),
-            'status' => 'active',
+            'current_balance' => (string) $balance,
+            'status' => $account->archived ? 'archived' : 'active',
+            'can_archive' => ! $account->archived && $facts !== null && ! $facts['pending'] && $balance->isZero(),
         ];
+    }
+
+    private function balance(Account $account, ?array $facts): BigDecimal
+    {
+        return $account->balanceWith($facts['total'] ?? '0.00');
+    }
+
+    private function today(): string
+    {
+        return now(config('app.timezone'))->toDateString();
     }
 }

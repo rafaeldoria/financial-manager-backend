@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\EntryController;
 use App\Http\Middleware\AcceptJson;
 use App\Http\Middleware\RequireSessionContext;
 use App\Modules\Accounts\Http\Controllers\AccountController;
@@ -35,4 +36,15 @@ Route::middleware([AcceptJson::class, 'auth:sanctum', 'verified', RequireSession
     Route::get('/accounts/{account}', [AccountController::class, 'show'])->whereNumber('account');
     Route::patch('/accounts/{account}', [AccountController::class, 'update'])->whereNumber('account');
     Route::delete('/accounts/{account}', [AccountController::class, 'destroy'])->whereNumber('account');
+
+    Route::post('/accounts/{account}/archive', [AccountController::class, 'archive'])->whereNumber('account');
+    Route::post('/accounts/{account}/reactivate', [AccountController::class, 'reactivate'])->whereNumber('account');
+
+    foreach (['income' => 'income', 'expenses' => 'expense'] as $path => $type) {
+        Route::get('/'.$path, [EntryController::class, 'index'])->defaults('type', $type);
+        Route::post('/'.$path, [EntryController::class, 'store'])->defaults('type', $type);
+        Route::get('/'.$path.'/{entry}', [EntryController::class, 'show'])->whereNumber('entry')->defaults('type', $type);
+        Route::patch('/'.$path.'/{entry}', [EntryController::class, 'update'])->whereNumber('entry')->defaults('type', $type);
+        Route::delete('/'.$path.'/{entry}', [EntryController::class, 'destroy'])->whereNumber('entry')->defaults('type', $type);
+    }
 });
