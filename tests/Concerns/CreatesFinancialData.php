@@ -6,7 +6,7 @@ use App\Modules\Identity\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
-trait CreatesReportingData
+trait CreatesFinancialData
 {
     protected function signIn(string $email, bool $verified = true): void
     {
@@ -21,12 +21,12 @@ trait CreatesReportingData
         }
     }
 
-    protected function account(string $balance): int
+    protected function account(string $balance = '0.00'): int
     {
         return $this->postJson('/api/accounts', ['name' => 'Wallet', 'opening_balance' => $balance])->assertCreated()->json('data.id');
     }
 
-    protected function category(string $type, string $name = 'Category'): int
+    protected function category(string $type = 'expense', string $name = 'Category'): int
     {
         return $this->postJson('/api/categories', ['name' => $name, 'type' => $type])->assertCreated()->json('data.id');
     }
@@ -48,5 +48,10 @@ trait CreatesReportingData
     protected function transfer(int $source, int $destination, string $amount, string $date): void
     {
         $this->postJson('/api/transfers', ['source_account_id' => (string) $source, 'destination_account_id' => (string) $destination, 'amount' => $amount, 'operation_date' => $date])->assertCreated();
+    }
+
+    protected function assertBalance(int $account, string $amount): void
+    {
+        $this->getJson('/api/accounts/'.$account)->assertOk()->assertJsonPath('data.current_balance', $amount);
     }
 }

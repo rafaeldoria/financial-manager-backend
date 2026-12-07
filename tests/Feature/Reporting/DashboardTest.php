@@ -4,13 +4,13 @@ namespace Tests\Feature\Reporting;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
-use Tests\Concerns\CreatesReportingData;
+use Tests\Concerns\CreatesFinancialData;
 use Tests\Concerns\UsesBrowserSession;
 use Tests\TestCase;
 
 final class DashboardTest extends TestCase
 {
-    use CreatesReportingData, RefreshDatabase, UsesBrowserSession;
+    use CreatesFinancialData, RefreshDatabase, UsesBrowserSession;
 
     protected function setUp(): void
     {

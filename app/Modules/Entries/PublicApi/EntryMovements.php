@@ -34,7 +34,7 @@ final class EntryMovements
 
         return $query
             ->join('categories', 'categories.id', '=', 'entries.category_id')
-            ->whereRaw('COALESCE(entries.actual_date, entries.expected_date) BETWEEN ? AND ?', [$from, $to])
+            ->datedBetween($from, $to)
             ->select('entries.*', 'categories.name as category_name')
             ->get()
             ->map(fn (Entry $entry): array => [

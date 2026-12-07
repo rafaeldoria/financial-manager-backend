@@ -14,7 +14,8 @@ final class Recurrences
 {
     public function __construct(private readonly Entries $entries) {}
 
-    public function resolve(RecurringSeries $series, int|string $userId, string $through, ?int $limit = null): void
+    /** @return int How many scheduled dates were resolved. */
+    public function resolve(RecurringSeries $series, int|string $userId, string $through, ?int $limit = null): int
     {
         $date = $series->next_date;
         $resolved = $series->resolved_through;
@@ -47,6 +48,8 @@ final class Recurrences
         $series->next_date = $date;
         $series->resolved_through = $resolved;
         $series->save();
+
+        return $count;
     }
 
     /** @return Builder<Entry> */

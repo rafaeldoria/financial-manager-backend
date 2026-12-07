@@ -15,19 +15,18 @@ final class Installments
     public function __construct(private readonly Entries $entries) {}
 
     /**
-     * Splits the total into exact two-decimal amounts. Remainder cents go to the earliest installments.
+     * Splits the total into exact two-decimal amounts. The regular amount rounds down to the cent and the last installment absorbs the difference.
      *
      * @return list<string>
      */
     public static function split(string $total, int $count): array
     {
         $cents = (int) str_replace('.', '', $total);
-        $base = intdiv($cents, $count);
-        $remainder = $cents % $count;
+        $regular = intdiv($cents, $count);
 
         $amounts = [];
-        for ($index = 0; $index < $count; $index++) {
-            $value = $base + ($index < $remainder ? 1 : 0);
+        for ($index = 1; $index <= $count; $index++) {
+            $value = $index === $count ? $cents - $regular * ($count - 1) : $regular;
             $amounts[] = sprintf('%d.%02d', intdiv($value, 100), $value % 100);
         }
 

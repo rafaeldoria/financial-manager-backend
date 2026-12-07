@@ -50,7 +50,7 @@ final class AccountReports
         $created = BigDecimal::zero();
         $accounts = Account::forOwner($userId)->when($accountId !== null, fn ($query) => $query->whereKey($accountId))->get(['opening_balance', 'created_at']);
         foreach ($accounts as $account) {
-            $date = $account->created_at->copy()->timezone(config('app.timezone'))->toDateString();
+            $date = $account->created_at->toDateString();
             if ($date < $from) {
                 $opening = $opening->plus($account->opening_balance);
             } elseif ($date <= $to) {
@@ -64,14 +64,14 @@ final class AccountReports
     /** Net effect of one account's transfers: dated before the date when `$to` is null, otherwise inside the inclusive period. */
     public function transferNet(int|string $userId, int $accountId, string $from, ?string $to = null): string
     {
-        $net = BigDecimal::zero();
-        $query = Transfer::forOwner($userId)->where(fn ($inner) => $inner->where('source_account_id', $accountId)->orWhere('destination_account_id', $accountId));
-        $query = $to === null ? $query->where('operation_date', '<', $from) : $query->whereBetween('operation_date', [$from, $to]);
-        foreach ($query->get() as $transfer) {
-            $net = $transfer->destination_account_id === $accountId ? $net->plus($transfer->amount) : $net->minus($transfer->amount);
-        }
+        $net = Transfer::forOwner($userId)
+            ->where(fn ($inner) => $inner->where('source_account_id', $accountId)->orWhere('destination_account_id', $accountId))
+            ->when($to === null, fn ($query) => $query->where('operation_date', '<', $from), fn ($query) => $query->whereBetween('operation_date', [$from, $to]))
+            ->toBase()
+            ->selectRaw('COALESCE(SUM(CASE WHEN destination_account_id = ? THEN amount ELSE -amount END), 0) AS net', [$accountId])
+            ->value('net');
 
-        return (string) $net->toScale(2);
+        return (string) BigDecimal::of((string) $net)->toScale(2);
     }
 
     public function owns(int|string $userId, int $accountId): bool

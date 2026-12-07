@@ -4,18 +4,17 @@ namespace Tests\Feature\Accounts;
 
 use App\Modules\Accounts\Models\Account;
 use App\Modules\Accounts\Models\Transfer;
-use App\Modules\Identity\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Tests\Concerns\CreatesFinancialData;
 use Tests\Concerns\UsesBrowserSession;
 use Tests\TestCase;
 
 final class TransfersTest extends TestCase
 {
-    use RefreshDatabase, UsesBrowserSession;
+    use CreatesFinancialData, RefreshDatabase, UsesBrowserSession;
 
     protected function setUp(): void
     {
@@ -198,24 +197,6 @@ final class TransfersTest extends TestCase
         Event::listen("eloquent.{$event}: ".Transfer::class, function (): void {
             throw new RuntimeException('Simulated failure after a transfer write.');
         });
-    }
-
-    private function signIn(string $email, bool $verified = true): void
-    {
-        $user = User::firstOrCreate(['email' => $email], ['password' => Hash::make('browser-password')]);
-        if ($verified && ! $user->hasVerifiedEmail()) {
-            $user->markEmailAsVerified();
-        }
-        $this->signInBrowser($user, 'browser-password');
-        $context = $this->getJson('/api/accounts')->headers->get('X-Session-Context');
-        if ($context !== null) {
-            $this->withHeader('X-Session-Context', $context);
-        }
-    }
-
-    private function account(string $balance): int
-    {
-        return $this->postJson('/api/accounts', ['name' => 'Wallet', 'opening_balance' => $balance])->assertCreated()->json('data.id');
     }
 
     private function fields(int $source, int $destination, string $amount = '0.11'): array

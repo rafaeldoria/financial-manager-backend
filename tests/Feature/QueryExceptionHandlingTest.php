@@ -1,0 +1,34 @@
+<?php
+
+namespace Tests\Feature;
+
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Route;
+use Monolog\Handler\TestHandler;
+use PDOException;
+use Tests\TestCase;
+
+final class QueryExceptionHandlingTest extends TestCase
+{
+    public function test_a_database_failure_is_logged_without_its_bindings_and_never_rendered(): void
+    {
+        config(['app.debug' => true]);
+        $logs = new TestHandler;
+        Log::driver()->getLogger()->setHandlers([$logs]);
+        Route::get('/api/failing-query', function (): never {
+            $driver = new PDOException('Connection lost.');
+            $driver->errorInfo = ['HY000', 2006, 'MySQL server has gone away'];
+
+            throw new QueryException('mysql', 'select * from `users` where `email` = ?', ['private@example.test'], $driver);
+        });
+
+        $this->getJson('/api/failing-query')->assertInternalServerError()->assertExactJson(['message' => 'Server Error']);
+
+        $records = $logs->getRecords();
+        $this->assertCount(1, $records);
+        $this->assertSame('Database query failed.', $records[0]->message);
+        $this->assertSame(['sqlstate' => 'HY000', 'driver_code' => 2006], $records[0]->context);
+        $this->assertStringNotContainsString('private@example.test', json_encode($records[0]->toArray(), JSON_THROW_ON_ERROR));
+    }
+}

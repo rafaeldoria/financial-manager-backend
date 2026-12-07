@@ -2,16 +2,15 @@
 
 namespace Tests\Feature\Entries;
 
-use App\Modules\Identity\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Tests\Concerns\CreatesFinancialData;
 use Tests\Concerns\UsesBrowserSession;
 use Tests\TestCase;
 
 final class InstallmentsTest extends TestCase
 {
-    use RefreshDatabase, UsesBrowserSession;
+    use CreatesFinancialData, RefreshDatabase, UsesBrowserSession;
 
     protected function setUp(): void
     {
@@ -22,7 +21,7 @@ final class InstallmentsTest extends TestCase
     public function test_split_creates_exact_monthly_installments_once_per_submission(): void
     {
         $this->signIn('first@example.test');
-        $account = $this->account();
+        $account = $this->account('500.00');
         $category = $this->category();
         $fields = $this->fields($account, $category, ['total_amount' => '100.00', 'installment_count' => 3, 'first_date' => '2026-01-31']);
 
@@ -33,7 +32,7 @@ final class InstallmentsTest extends TestCase
         $this->assertDatabaseCount('entries', 3);
 
         $items = $this->getJson('/api/installments/'.$plan['id'].'/items?through=2026-12-31')->assertOk()->json('data.items');
-        $this->assertSame(['33.34', '33.33', '33.33'], array_column($items, 'amount'));
+        $this->assertSame(['33.33', '33.33', '33.34'], array_column($items, 'amount'));
         $this->assertSame(['2026-01-31', '2026-02-28', '2026-03-31'], array_column($items, 'expected_date'));
         $this->assertSame(['pending'], array_values(array_unique(array_column($items, 'status'))));
         $this->getJson('/api/accounts/'.$account)->assertOk()->assertJsonPath('data.current_balance', '500.00');
@@ -42,7 +41,7 @@ final class InstallmentsTest extends TestCase
     public function test_failed_creation_leaves_no_partial_plan(): void
     {
         $this->signIn('first@example.test');
-        $account = $this->account();
+        $account = $this->account('500.00');
         $incomeCategory = $this->category('income');
         $this->postJson('/api/installments', $this->fields($account, $incomeCategory))->assertUnprocessable()->assertJsonValidationErrors('category_id');
         $this->assertDatabaseCount('installment_plans', 0);
@@ -52,7 +51,7 @@ final class InstallmentsTest extends TestCase
     public function test_settlement_and_pending_only_cancellation_preserve_history(): void
     {
         $this->signIn('first@example.test');
-        $account = $this->account();
+        $account = $this->account('500.00');
         $category = $this->category();
         $plan = $this->postJson('/api/installments', $this->fields($account, $category, ['installment_count' => 4]))->assertCreated()->json('data');
         $url = '/api/installments/'.$plan['id'];
@@ -78,9 +77,9 @@ final class InstallmentsTest extends TestCase
     public function test_plan_edit_applies_to_affected_pending_installments_only(): void
     {
         $this->signIn('first@example.test');
-        $account = $this->account();
+        $account = $this->account('500.00');
         $category = $this->category();
-        $other = $this->account();
+        $other = $this->account('500.00');
         $plan = $this->postJson('/api/installments', $this->fields($account, $category, ['installment_count' => 3]))->assertCreated()->json('data');
         $url = '/api/installments/'.$plan['id'];
         $replacement = ['description' => 'Renamed', 'account_id' => $other, 'category_id' => $category];
@@ -98,7 +97,7 @@ final class InstallmentsTest extends TestCase
     {
         $this->getJson('/api/installments')->assertUnauthorized();
         $this->signIn('first@example.test');
-        $account = $this->account();
+        $account = $this->account('500.00');
         $category = $this->category();
         $plan = $this->postJson('/api/installments', $this->fields($account, $category))->assertCreated()->json('data');
         $url = '/api/installments/'.$plan['id'];
@@ -108,7 +107,7 @@ final class InstallmentsTest extends TestCase
 
         $this->signIn('second@example.test');
         $foreignCategory = $this->category();
-        $foreignAccount = $this->account();
+        $foreignAccount = $this->account('500.00');
         $this->getJson('/api/installments')->assertOk()->assertJsonCount(0, 'data.items');
         $this->postJson('/api/installments', $this->fields($foreignAccount, $category))
             ->assertUnprocessable()->assertJsonValidationErrors('category_id');
@@ -127,7 +126,7 @@ final class InstallmentsTest extends TestCase
     public function test_each_installment_needs_at_least_one_cent_and_replays_must_match(): void
     {
         $this->signIn('first@example.test');
-        $account = $this->account();
+        $account = $this->account('500.00');
         $category = $this->category();
         $this->postJson('/api/installments', $this->fields($account, $category, ['total_amount' => '0.01', 'installment_count' => 2]))
             ->assertUnprocessable()->assertJsonValidationErrors('total_amount');
@@ -139,26 +138,6 @@ final class InstallmentsTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors('submission_id');
         $this->assertDatabaseCount('installment_plans', 1);
         $this->assertDatabaseCount('entries', 3);
-    }
-
-    private function signIn(string $email): void
-    {
-        $user = User::firstOrCreate(['email' => $email], ['password' => Hash::make('test-password')]);
-        if (! $user->hasVerifiedEmail()) {
-            $user->markEmailAsVerified();
-        }
-        $this->signInBrowser($user, 'test-password');
-        $this->withHeader('X-Session-Context', $this->getJson('/api/accounts')->headers->get('X-Session-Context'));
-    }
-
-    private function account(): int
-    {
-        return $this->postJson('/api/accounts', ['name' => 'Card', 'opening_balance' => '500.00'])->assertCreated()->json('data.id');
-    }
-
-    private function category(string $type = 'expense'): int
-    {
-        return $this->postJson('/api/categories', ['name' => 'Purchases '.$type, 'type' => $type])->assertCreated()->json('data.id');
     }
 
     private function fields(int $account, int $category, array $overrides = []): array

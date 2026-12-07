@@ -4,13 +4,13 @@ namespace Tests\Feature\Reporting;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
-use Tests\Concerns\CreatesReportingData;
+use Tests\Concerns\CreatesFinancialData;
 use Tests\Concerns\UsesBrowserSession;
 use Tests\TestCase;
 
 final class CashFlowTest extends TestCase
 {
-    use CreatesReportingData, RefreshDatabase, UsesBrowserSession;
+    use CreatesFinancialData, RefreshDatabase, UsesBrowserSession;
 
     protected function setUp(): void
     {
@@ -167,7 +167,8 @@ final class CashFlowTest extends TestCase
             'first_date' => '2026-06-20', 'description' => 'Phone', 'submission_id' => (string) Str::uuid()])->assertCreated();
 
         $this->getJson('/api/cash-flow/movements?month=2026-07')->assertOk()->assertJsonCount(1, 'data.items');
-        $this->getJson('/api/cash-flow/summary?month=2026-07')->assertOk()->assertJsonPath('data.projected_balance', '933.33');
+        // The monthly list shows what is recorded, but a projection is refused until the period is prepared.
+        $this->getJson('/api/cash-flow/summary?month=2026-07')->assertUnprocessable()->assertJsonPath('code', 'projection_not_prepared');
         $this->assertDatabaseCount('entries', 3);
 
         foreach ([1, 2] as $_) {
@@ -175,13 +176,13 @@ final class CashFlowTest extends TestCase
         }
         $this->assertDatabaseCount('entries', 6);
         $this->getJson('/api/cash-flow/movements?month=2026-07')->assertOk()->assertJsonCount(2, 'data.items');
-        $this->getJson('/api/cash-flow/summary?month=2026-07')->assertOk()->assertJsonPath('data.projected_balance', '903.33');
+        $this->getJson('/api/cash-flow/summary?month=2026-07')->assertOk()->assertJsonPath('data.projected_balance', '903.34');
 
         $rent = collect($this->getJson('/api/cash-flow/movements?month=2026-07')->json('data.items'))->firstWhere('description', 'Rent');
         $this->deleteJson('/api/expenses/'.$rent['id'], ['confirmed' => true])->assertNoContent();
         $this->postJson('/api/cash-flow/prepare', ['month' => '2026-07'])->assertOk();
         $this->assertDatabaseCount('entries', 5);
-        $this->getJson('/api/cash-flow/summary?month=2026-07')->assertOk()->assertJsonPath('data.projected_balance', '913.33');
+        $this->getJson('/api/cash-flow/summary?month=2026-07')->assertOk()->assertJsonPath('data.projected_balance', '913.34');
 
         $this->postJson('/api/cash-flow/prepare', ['month' => 'x'])->assertUnprocessable();
         $this->postJson('/api/cash-flow/prepare', ['month' => '9999-12'])->assertUnprocessable();

@@ -2,8 +2,7 @@
 
 namespace App\Modules\Entries\Models;
 
-use Illuminate\Database\Eloquent\Attributes\Scope;
-use Illuminate\Database\Eloquent\Builder;
+use App\Support\OwnedByUser;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -22,6 +21,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 final class RecurringSeries extends Model
 {
+    use OwnedByUser;
+
     protected $table = 'recurring_series';
 
     protected $fillable = ['account_id', 'category_id', 'type', 'description', 'amount', 'frequency', 'start_date', 'end_date'];
@@ -29,12 +30,5 @@ final class RecurringSeries extends Model
     protected function casts(): array
     {
         return ['account_id' => 'integer', 'category_id' => 'integer', 'amount' => 'decimal:2', 'cancelled' => 'boolean', 'revision' => 'integer'];
-    }
-
-    /** @param Builder<RecurringSeries> $query */
-    #[Scope]
-    protected function forOwner(Builder $query, int|string $userId): void
-    {
-        $query->where('user_id', $userId);
     }
 }

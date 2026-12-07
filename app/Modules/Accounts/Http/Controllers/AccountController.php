@@ -5,14 +5,13 @@ namespace App\Modules\Accounts\Http\Controllers;
 use App\Modules\Accounts\AccountMovements;
 use App\Modules\Accounts\Http\Requests\SaveAccountRequest;
 use App\Modules\Accounts\Models\Account;
+use App\Support\BusinessDate;
 use Brick\Math\BigDecimal;
-use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use RuntimeException;
 
 final class AccountController
 {
@@ -22,16 +21,12 @@ final class AccountController
     {
         $userId = $request->user()->getAuthIdentifier();
 
-        try {
-            $data = DB::transaction(function () use ($userId) {
-                $accounts = Account::forOwner($userId)->orderByDesc('id')->get();
-                $facts = $this->movements->forAccounts($userId, $accounts->modelKeys(), $this->today());
+        $data = DB::transaction(function () use ($userId) {
+            $accounts = Account::forOwner($userId)->orderByDesc('id')->get();
+            $facts = $this->movements->forAccounts($userId, $accounts->modelKeys(), BusinessDate::today());
 
-                return $accounts->map(fn (Account $account) => $this->accountData($account, $facts[$account->getKey()] ?? null));
-            });
-        } catch (QueryException) {
-            throw new RuntimeException('Unable to list financial accounts.');
-        }
+            return $accounts->map(fn (Account $account) => $this->accountData($account, $facts[$account->getKey()] ?? null));
+        });
 
         return response()->json(['data' => $data], headers: ['Cache-Control' => 'private, no-store']);
     }
@@ -41,12 +36,8 @@ final class AccountController
         $account = new Account($request->safe()->only(['name', 'opening_balance']));
         $account->user_id = $request->user()->getAuthIdentifier();
 
-        try {
-            $account->save();
-            $account->refresh();
-        } catch (QueryException) {
-            throw new RuntimeException('Unable to create the financial account.');
-        }
+        $account->save();
+        $account->refresh();
 
         return response()->json(['data' => $this->accountData($account, null)], Response::HTTP_CREATED);
     }
@@ -57,7 +48,7 @@ final class AccountController
 
         return DB::transaction(function () use ($userId, $account): JsonResponse {
             $ownedAccount = Account::forOwner($userId)->findOrFail($account);
-            $facts = $this->movements->forAccounts($userId, [(int) $account], $this->today());
+            $facts = $this->movements->forAccounts($userId, [(int) $account], BusinessDate::today());
 
             return $this->details($ownedAccount, $facts[(int) $account] ?? null);
         });
@@ -130,16 +121,12 @@ final class AccountController
     {
         $userId = $request->user()->getAuthIdentifier();
 
-        try {
-            return DB::transaction(function () use ($userId, $account, $operation) {
-                $owned = Account::forOwner($userId)->lockForUpdate()->findOrFail($account);
-                $facts = $this->movements->forAccounts($userId, [(int) $account], $this->today());
+        return DB::transaction(function () use ($userId, $account, $operation) {
+            $owned = Account::forOwner($userId)->lockForUpdate()->findOrFail($account);
+            $facts = $this->movements->forAccounts($userId, [(int) $account], BusinessDate::today());
 
-                return $operation($owned, $facts[(int) $account] ?? null);
-            }, 3);
-        } catch (QueryException) {
-            throw new RuntimeException('Unable to change the financial account.');
-        }
+            return $operation($owned, $facts[(int) $account] ?? null);
+        }, 3);
     }
 
     private function details(Account $account, ?array $facts): JsonResponse
@@ -167,10 +154,5 @@ final class AccountController
     private function balance(Account $account, ?array $facts): BigDecimal
     {
         return $account->balanceWith($facts['total'] ?? '0.00');
-    }
-
-    private function today(): string
-    {
-        return now(config('app.timezone'))->toDateString();
     }
 }

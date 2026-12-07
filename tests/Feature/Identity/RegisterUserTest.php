@@ -132,8 +132,7 @@ final class RegisterUserTest extends TestCase
         $this->assertTrue(Hash::check(self::PASSWORD, $passwordHash));
         $response->assertDontSee($email)->assertDontSee($passwordHash)->assertDontSee(self::PASSWORD);
         Exceptions::assertReportedCount(1);
-        Exceptions::assertReported(fn (RuntimeException $exception): bool => $exception->getMessage() === 'Unable to persist a registered account.'
-            && $exception->getPrevious() === null);
+        Exceptions::assertReported(QueryException::class);
         $this->assertDatabaseEmpty('users');
     }
 

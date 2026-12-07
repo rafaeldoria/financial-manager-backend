@@ -1,20 +1,18 @@
 <?php
 
-use App\Http\Controllers\CashFlowPreparation;
-use App\Http\Controllers\EntryController;
-use App\Http\Controllers\InstallmentWrites;
-use App\Http\Controllers\RecurrenceWrites;
 use App\Http\Middleware\AcceptJson;
 use App\Http\Middleware\RequireSessionContext;
 use App\Modules\Accounts\Http\Controllers\AccountController;
 use App\Modules\Accounts\Http\Controllers\TransferController;
 use App\Modules\Entries\Http\Controllers\CategoryController;
+use App\Modules\Entries\Http\Controllers\EntryController;
 use App\Modules\Entries\Http\Controllers\InstallmentController;
 use App\Modules\Entries\Http\Controllers\RecurrenceController;
 use App\Modules\Identity\Http\Controllers\CurrentUserController;
 use App\Modules\Identity\Http\Controllers\ListTimeZonesController;
 use App\Modules\Reporting\Http\Controllers\CashFlowController;
 use App\Modules\Reporting\Http\Controllers\DashboardController;
+use App\Modules\Reporting\Http\Controllers\PrepareCashFlowController;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -55,20 +53,20 @@ Route::middleware([AcceptJson::class, 'auth:sanctum', 'verified', RequireSession
     Route::delete('/transfers/{transfer}', [TransferController::class, 'destroy'])->whereNumber('transfer');
 
     Route::get('/recurrences', [RecurrenceController::class, 'index']);
-    Route::post('/recurrences', [RecurrenceWrites::class, 'store']);
+    Route::post('/recurrences', [RecurrenceController::class, 'store']);
     Route::get('/recurrences/{series}', [RecurrenceController::class, 'show'])->whereNumber('series');
-    Route::post('/recurrences/{series}/occurrences', [RecurrenceWrites::class, 'occurrences'])->whereNumber('series');
+    Route::post('/recurrences/{series}/occurrences', [RecurrenceController::class, 'occurrences'])->whereNumber('series');
     Route::post('/recurrences/{series}/preview', [RecurrenceController::class, 'preview'])->whereNumber('series');
-    Route::patch('/recurrences/{series}', [RecurrenceWrites::class, 'update'])->whereNumber('series');
+    Route::patch('/recurrences/{series}', [RecurrenceController::class, 'update'])->whereNumber('series');
 
     Route::get('/installments', [InstallmentController::class, 'index']);
-    Route::post('/installments', [InstallmentWrites::class, 'store']);
+    Route::post('/installments', [InstallmentController::class, 'store']);
     Route::get('/installments/{plan}', [InstallmentController::class, 'show'])->whereNumber('plan');
     Route::get('/installments/{plan}/items', [InstallmentController::class, 'items'])->whereNumber('plan');
     Route::post('/installments/{plan}/preview', [InstallmentController::class, 'preview'])->whereNumber('plan');
-    Route::patch('/installments/{plan}', [InstallmentWrites::class, 'update'])->whereNumber('plan');
+    Route::patch('/installments/{plan}', [InstallmentController::class, 'update'])->whereNumber('plan');
 
-    Route::post('/cash-flow/prepare', CashFlowPreparation::class);
+    Route::post('/cash-flow/prepare', PrepareCashFlowController::class);
     Route::get('/cash-flow/movements', [CashFlowController::class, 'movements']);
     Route::get('/cash-flow/summary', [CashFlowController::class, 'summary']);
 

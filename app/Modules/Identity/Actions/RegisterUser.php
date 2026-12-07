@@ -3,7 +3,6 @@
 namespace App\Modules\Identity\Actions;
 
 use App\Modules\Identity\Models\User;
-use Illuminate\Support\Facades\Hash;
 use SensitiveParameter;
 
 final class RegisterUser
@@ -12,7 +11,7 @@ final class RegisterUser
     {
         User::query()->create([
             'email' => $email,
-            'password' => Hash::make($password),
+            'password' => $password,
         ]);
     }
 }

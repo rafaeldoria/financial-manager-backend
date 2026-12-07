@@ -2,15 +2,14 @@
 
 namespace Tests\Feature\Entries;
 
-use App\Modules\Identity\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Hash;
+use Tests\Concerns\CreatesFinancialData;
 use Tests\Concerns\UsesBrowserSession;
 use Tests\TestCase;
 
 final class RecurrencesTest extends TestCase
 {
-    use RefreshDatabase, UsesBrowserSession;
+    use CreatesFinancialData, RefreshDatabase, UsesBrowserSession;
 
     protected function setUp(): void
     {
@@ -22,7 +21,7 @@ final class RecurrencesTest extends TestCase
     {
         $this->signIn('first@example.test');
         $account = $this->account();
-        $category = $this->category();
+        $category = $this->category('income');
         $fixtures = [
             ['monthly', '2026-01-31', '2026-03-31', ['2026-01-31', '2026-02-28', '2026-03-31']],
             ['yearly', '2024-02-29', '2028-02-29', ['2024-02-29', '2025-02-28', '2026-02-28', '2027-02-28', '2028-02-29']],
@@ -46,7 +45,7 @@ final class RecurrencesTest extends TestCase
     {
         $this->signIn('first@example.test');
         $account = $this->account();
-        $category = $this->category();
+        $category = $this->category('income');
         $fields = $this->fields($account, $category);
         $id = $this->postJson('/api/recurrences', $fields)->assertCreated()->json('data.id');
         $url = '/api/recurrences/'.$id;
@@ -118,7 +117,7 @@ final class RecurrencesTest extends TestCase
     {
         $this->signIn('first@example.test');
         $account = $this->account();
-        $category = $this->category();
+        $category = $this->category('income');
         $url = '/api/recurrences/'.$this->postJson('/api/recurrences', [
             ...$this->fields($account, $category), 'start_date' => '2026-01-31',
         ])->assertCreated()->json('data.id');
@@ -127,26 +126,6 @@ final class RecurrencesTest extends TestCase
         $this->postJson($url.'/occurrences', ['through' => '2026-03-30'])->assertOk()->assertJsonPath('data.complete', true);
         $token = $this->postJson($url.'/preview', ['action' => 'cancel'])->assertOk()->json('data.token');
         $this->patchJson($url, ['action' => 'cancel', 'token' => $token])->assertOk()->assertJsonPath('data.cancelled', true);
-    }
-
-    private function signIn(string $email): void
-    {
-        $user = User::firstOrCreate(['email' => $email], ['password' => Hash::make('test-password')]);
-        if (! $user->hasVerifiedEmail()) {
-            $user->markEmailAsVerified();
-        }
-        $this->signInBrowser($user, 'test-password');
-        $this->withHeader('X-Session-Context', $this->getJson('/api/accounts')->headers->get('X-Session-Context'));
-    }
-
-    private function account(): int
-    {
-        return $this->postJson('/api/accounts', ['name' => 'Wallet', 'opening_balance' => '0.00'])->assertCreated()->json('data.id');
-    }
-
-    private function category(string $type = 'income'): int
-    {
-        return $this->postJson('/api/categories', ['name' => 'Recurring', 'type' => $type])->assertCreated()->json('data.id');
     }
 
     private function fields(int $account, int $category): array

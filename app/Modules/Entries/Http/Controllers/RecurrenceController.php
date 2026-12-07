@@ -5,19 +5,19 @@ namespace App\Modules\Entries\Http\Controllers;
 use App\Modules\Entries\Http\Requests\RecurrenceRequest;
 use App\Modules\Entries\Models\RecurringSeries;
 use App\Modules\Entries\PublicApi\Entries;
+use App\Modules\Entries\PublicApi\EntryAccounts;
 use App\Modules\Entries\Schedules\Recurrences;
-use Closure;
+use App\Support\BusinessDate;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use RuntimeException;
 
 final class RecurrenceController
 {
     public function __construct(
+        private readonly EntryAccounts $accounts,
         private readonly Entries $entries,
         private readonly Recurrences $recurrences,
     ) {}
@@ -39,12 +39,12 @@ final class RecurrenceController
         return response()->json(['data' => $this->data($this->owned($request)->findOrFail($series))]);
     }
 
-    public function store(RecurrenceRequest $request, Closure $lockAccounts): JsonResponse
+    public function store(RecurrenceRequest $request): JsonResponse
     {
         $userId = $request->user()->getAuthIdentifier();
         $fields = $request->replacement();
-        $series = $this->write(function () use ($userId, $fields, $lockAccounts): RecurringSeries {
-            $lockAccounts($userId, [$fields['account_id']]);
+        $series = DB::transaction(function () use ($userId, $fields): RecurringSeries {
+            $this->accounts->lockActive($userId, [$fields['account_id']]);
             $this->entries->lockCategory($userId, $fields['type'], $fields['category_id']);
             $series = new RecurringSeries($fields);
             $series->user_id = $userId;
@@ -52,28 +52,28 @@ final class RecurrenceController
             $series->save();
 
             return $series->refresh();
-        });
+        }, 3);
 
         return response()->json(['data' => $this->data($series)], 201);
     }
 
-    public function occurrences(Request $request, string $series, Closure $lockAccounts): JsonResponse
+    public function occurrences(Request $request, string $series): JsonResponse
     {
         $fields = $request->validate([
             'through' => ['required', 'date_format:Y-m-d', 'after_or_equal:1000-01-01'],
             'page' => ['sometimes', 'integer', 'min:1', 'max:100000000'],
         ]);
         $through = $fields['through'];
-        $data = $this->write(function () use ($request, $series, $through, $fields, $lockAccounts): array {
+        $data = DB::transaction(function () use ($request, $series, $through, $fields): array {
             $record = $this->owned($request)->lockForUpdate()->findOrFail($series);
             if ($record->next_date !== null && $record->next_date <= $through) {
                 $userId = $request->user()->getAuthIdentifier();
-                $lockAccounts($userId, [$record->account_id]);
+                $this->accounts->lockActive($userId, [$record->account_id]);
                 $this->recurrences->resolve($record, $userId, $through, limit: 120);
             }
 
             $items = $this->recurrences->occurrences($record)
-                ->whereRaw('COALESCE(actual_date, expected_date) <= ?', [$through])
+                ->datedThrough($through)
                 ->orderBy('expected_date')->orderBy('id')->simplePaginate(20, page: $fields['page'] ?? 1);
 
             return [
@@ -82,7 +82,7 @@ final class RecurrenceController
                 'has_more' => $items->hasMorePages(),
                 'complete' => $record->next_date === null || $record->next_date > $through,
             ];
-        });
+        }, 3);
 
         return response()->json(['data' => $data]);
     }
@@ -93,7 +93,7 @@ final class RecurrenceController
             $record = $this->owned($request)->findOrFail($series);
             $replacement = $request->replacement();
             $this->validateChange($record, $replacement);
-            $today = now(config('app.timezone'))->toDateString();
+            $today = BusinessDate::today();
 
             return $this->recurrences->preview($record, $this->recurrences->affected($record, $today, false), $today, $replacement);
         });
@@ -101,22 +101,20 @@ final class RecurrenceController
         return response()->json(['data' => $data]);
     }
 
-    public function update(RecurrenceRequest $request, string $series, Closure $lockAccounts): JsonResponse
+    public function update(RecurrenceRequest $request, string $series): JsonResponse
     {
-        $updated = $this->write(function () use ($request, $series, $lockAccounts): RecurringSeries {
+        $updated = DB::transaction(function () use ($request, $series): RecurringSeries {
             $record = $this->owned($request)->lockForUpdate()->findOrFail($series);
             $replacement = $request->replacement();
             $this->validateChange($record, $replacement);
-            $today = now(config('app.timezone'))->toDateString();
+            $today = BusinessDate::today();
             $affected = $this->recurrences->affected($record, $today, true);
             $accountIds = [$record->account_id, ...$affected->pluck('account_id')->all()];
             if ($replacement !== null) {
                 $accountIds[] = $replacement['account_id'];
             }
             $userId = $request->user()->getAuthIdentifier();
-            $lockAccounts($userId, array_values(array_unique($accountIds)));
-            $today = now(config('app.timezone'))->toDateString();
-            $affected = $affected->filter(fn ($entry) => $entry->expected_date >= $today)->values();
+            $this->accounts->lockActive($userId, array_values(array_unique($accountIds)));
             $preview = $this->recurrences->preview($record, $affected, $today, $replacement);
             if ($preview['token'] !== $request->validated('token')) {
                 throw ValidationException::withMessages(['token' => 'The affected occurrences changed. Review a new preview before confirming.']);
@@ -127,7 +125,7 @@ final class RecurrenceController
             $this->recurrences->replace($record, $userId, $affected, $today, $replacement);
 
             return $record;
-        });
+        }, 3);
 
         return response()->json(['data' => $this->data($updated)]);
     }
@@ -140,7 +138,7 @@ final class RecurrenceController
         if ($replacement !== null && $replacement['type'] !== $series->type) {
             throw ValidationException::withMessages(['replacement.type' => 'The series keeps its original entry type.']);
         }
-        $yesterday = now(config('app.timezone'))->subDay()->toDateString();
+        $yesterday = BusinessDate::now()->subDay()->toDateString();
         if ($series->next_date !== null && $series->next_date <= $yesterday) {
             throw ValidationException::withMessages(['action' => "Generate the occurrences through {$yesterday} before changing this series."]);
         }
@@ -150,21 +148,6 @@ final class RecurrenceController
     private function owned(Request $request): Builder
     {
         return RecurringSeries::forOwner($request->user()->getAuthIdentifier());
-    }
-
-    /**
-     * @template T
-     *
-     * @param  callable(): T  $operation
-     * @return T
-     */
-    private function write(callable $operation): mixed
-    {
-        try {
-            return DB::transaction($operation, 3);
-        } catch (QueryException) {
-            throw new RuntimeException('Unable to change the recurring series.');
-        }
     }
 
     private function data(RecurringSeries $series): array

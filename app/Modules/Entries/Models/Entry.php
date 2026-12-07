@@ -2,6 +2,7 @@
 
 namespace App\Modules\Entries\Models;
 
+use App\Support\OwnedByUser;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -17,6 +18,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 final class Entry extends Model
 {
+    use OwnedByUser;
+
     protected $fillable = ['account_id', 'category_id', 'amount', 'description', 'expected_date', 'actual_date'];
 
     protected function casts(): array
@@ -24,10 +27,35 @@ final class Entry extends Model
         return ['account_id' => 'integer', 'category_id' => 'integer', 'amount' => 'decimal:2'];
     }
 
-    /** @param Builder<Entry> $query */
+    /**
+     * Entries dated inside the inclusive period: completed ones by actual date, pending ones by expected date.
+     *
+     * @param  Builder<Entry>  $query
+     */
     #[Scope]
-    protected function forOwner(Builder $query, int|string $userId): void
+    protected function datedBetween(Builder $query, string $from, string $to): void
     {
-        $query->where('user_id', $userId);
+        $actual = $query->qualifyColumn('actual_date');
+        $expected = $query->qualifyColumn('expected_date');
+
+        $query->where(fn (Builder $dated) => $dated
+            ->whereBetween($actual, [$from, $to])
+            ->orWhere(fn (Builder $pending) => $pending->whereNull($actual)->whereBetween($expected, [$from, $to])));
+    }
+
+    /**
+     * Entries dated on or before the date, by the same actual-or-expected rule.
+     *
+     * @param  Builder<Entry>  $query
+     */
+    #[Scope]
+    protected function datedThrough(Builder $query, string $to): void
+    {
+        $actual = $query->qualifyColumn('actual_date');
+        $expected = $query->qualifyColumn('expected_date');
+
+        $query->where(fn (Builder $dated) => $dated
+            ->where($actual, '<=', $to)
+            ->orWhere(fn (Builder $pending) => $pending->whereNull($actual)->where($expected, '<=', $to)));
     }
 }

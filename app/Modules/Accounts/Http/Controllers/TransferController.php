@@ -2,23 +2,22 @@
 
 namespace App\Modules\Accounts\Http\Controllers;
 
-use App\Modules\Accounts\AccountMovements;
 use App\Modules\Accounts\Http\Requests\SaveTransferRequest;
 use App\Modules\Accounts\Models\Account;
 use App\Modules\Accounts\Models\Transfer;
+use App\Modules\Accounts\PublicApi\MovementAccounts;
+use App\Support\BalanceConfirmation;
+use App\Support\BusinessDate;
 use Brick\Math\BigDecimal;
-use Illuminate\Database\QueryException;
-use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use RuntimeException;
 
 final class TransferController
 {
-    public function __construct(private readonly AccountMovements $movements) {}
+    public function __construct(private readonly MovementAccounts $accounts) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -53,7 +52,7 @@ final class TransferController
     {
         $fields = $request->validate([
             'confirmed' => ['required', 'accepted'],
-            ...SaveTransferRequest::CONFIRMATION_RULES,
+            ...BalanceConfirmation::RULES,
         ]);
 
         return $this->change($request, $transfer, null, $fields['confirmed_balances'] ?? []);
@@ -63,26 +62,22 @@ final class TransferController
     {
         $userId = $request->user()->getAuthIdentifier();
 
-        try {
-            return DB::transaction(function () use ($userId, $id, $fields, $confirmed): JsonResponse|Response {
-                $record = $id === null ? new Transfer : Transfer::forOwner($userId)->lockForUpdate()->findOrFail($id);
-                $replacement = $fields === null ? null : new Transfer($fields);
-                $this->checkBalances($userId, $id === null ? null : $record, $replacement, $confirmed);
+        return DB::transaction(function () use ($userId, $id, $fields, $confirmed): JsonResponse|Response {
+            $record = $id === null ? new Transfer : Transfer::forOwner($userId)->lockForUpdate()->findOrFail($id);
+            $replacement = $fields === null ? null : new Transfer($fields);
+            $this->checkBalances($userId, $id === null ? null : $record, $replacement, $confirmed);
 
-                if ($replacement === null) {
-                    $record->delete();
+            if ($replacement === null) {
+                $record->delete();
 
-                    return response()->noContent();
-                }
+                return response()->noContent();
+            }
 
-                $record->user_id = $userId;
-                $record->fill($fields)->save();
+            $record->user_id = $userId;
+            $record->fill($fields)->save();
 
-                return response()->json(['data' => $this->data($record)], $id === null ? 201 : 200);
-            }, 3);
-        } catch (QueryException) {
-            throw new RuntimeException('Unable to change the transfer.');
-        }
+            return response()->json(['data' => $this->data($record)], $id === null ? 201 : 200);
+        }, 3);
     }
 
     private function checkBalances(int|string $userId, ?Transfer $original, ?Transfer $replacement, array $confirmed): void
@@ -118,7 +113,7 @@ final class TransferController
             throw ValidationException::withMessages(['transfer' => 'Reactivate the original accounts before changing this transfer.']);
         }
 
-        $today = now(config('app.timezone'))->toDateString();
+        $today = BusinessDate::today();
         foreach ([$original, $replacement] as $version) {
             if ($version !== null && $version->operation_date <= $today) {
                 $amount = BigDecimal::of($version->amount);
@@ -130,21 +125,7 @@ final class TransferController
             }
         }
 
-        $facts = $this->movements->forAccounts($userId, array_keys($changes), $today);
-        $negative = [];
-        foreach ($changes as $accountId => $change) {
-            $balance = $accounts[$accountId]->balanceWith($facts[$accountId]['total'] ?? '0.00')->plus($change);
-            if ($change->isNegative() && $balance->isNegative()) {
-                $negative[$accountId] = (string) $balance;
-            }
-        }
-        if (array_filter($negative, fn (string $amount, int $id) => ($confirmed[$id] ?? null) !== $amount, ARRAY_FILTER_USE_BOTH) !== []) {
-            throw new HttpResponseException(response()->json([
-                'message' => 'Confirm the resulting negative account balances before changing this transfer.',
-                'code' => 'negative_balance',
-                'resulting_balances' => (object) $negative,
-            ], 422));
-        }
+        $this->accounts->confirmBalanceChanges($userId, $changes, $confirmed);
     }
 
     private function isActive(?Account $account): bool

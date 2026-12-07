@@ -2,8 +2,7 @@
 
 namespace App\Modules\Accounts\Models;
 
-use Illuminate\Database\Eloquent\Attributes\Scope;
-use Illuminate\Database\Eloquent\Builder;
+use App\Support\OwnedByUser;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -14,17 +13,12 @@ use Illuminate\Database\Eloquent\Model;
  */
 final class Transfer extends Model
 {
+    use OwnedByUser;
+
     protected $fillable = ['source_account_id', 'destination_account_id', 'amount', 'operation_date'];
 
     protected function casts(): array
     {
         return ['source_account_id' => 'integer', 'destination_account_id' => 'integer', 'amount' => 'decimal:2'];
-    }
-
-    /** @param Builder<Transfer> $query */
-    #[Scope]
-    protected function forOwner(Builder $query, int|string $userId): void
-    {
-        $query->where('user_id', $userId);
     }
 }
