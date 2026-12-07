@@ -90,7 +90,7 @@ final class Entries
         DB::table('expense_submissions')->where(['user_id' => $userId, 'submission_id' => $key])->update(['entry_id' => $entryId, 'completed' => true]);
     }
 
-    private function entryData(Entry $entry): array
+    public function entryData(Entry $entry): array
     {
         $today = now(config('app.timezone'))->toDateString();
         $pending = $entry->actual_date === null;
