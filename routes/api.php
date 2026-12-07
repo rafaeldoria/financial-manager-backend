@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\CashFlowPreparation;
 use App\Http\Controllers\EntryController;
 use App\Http\Controllers\InstallmentWrites;
 use App\Http\Controllers\RecurrenceWrites;
@@ -66,6 +67,7 @@ Route::middleware([AcceptJson::class, 'auth:sanctum', 'verified', RequireSession
     Route::post('/installments/{plan}/preview', [InstallmentController::class, 'preview'])->whereNumber('plan');
     Route::patch('/installments/{plan}', [InstallmentWrites::class, 'update'])->whereNumber('plan');
 
+    Route::post('/cash-flow/prepare', CashFlowPreparation::class);
     Route::get('/cash-flow/movements', [CashFlowController::class, 'movements']);
     Route::get('/cash-flow/summary', [CashFlowController::class, 'summary']);
 

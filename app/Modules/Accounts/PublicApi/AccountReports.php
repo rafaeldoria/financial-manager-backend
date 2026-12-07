@@ -23,9 +23,11 @@ final class AccountReports
     }
 
     /** @return list<array<string, mixed>> */
-    public function transfersInPeriod(int|string $userId, string $from, string $to): array
+    public function transfersInPeriod(int|string $userId, string $from, string $to, ?int $accountId = null): array
     {
-        return Transfer::forOwner($userId)->whereBetween('operation_date', [$from, $to])->get()
+        return Transfer::forOwner($userId)->whereBetween('operation_date', [$from, $to])
+            ->when($accountId !== null, fn ($query) => $query->where(fn ($inner) => $inner->where('source_account_id', $accountId)->orWhere('destination_account_id', $accountId)))
+            ->get()
             ->map(fn (Transfer $transfer): array => [
                 'kind' => 'transfer',
                 'id' => $transfer->getKey(),
@@ -42,11 +44,12 @@ final class AccountReports
      *
      * @return array{opening: string, created_in_period: string}
      */
-    public function openingBalances(int|string $userId, string $from, string $to): array
+    public function openingBalances(int|string $userId, string $from, string $to, ?int $accountId = null): array
     {
         $opening = BigDecimal::zero();
         $created = BigDecimal::zero();
-        foreach (Account::forOwner($userId)->get(['opening_balance', 'created_at']) as $account) {
+        $accounts = Account::forOwner($userId)->when($accountId !== null, fn ($query) => $query->whereKey($accountId))->get(['opening_balance', 'created_at']);
+        foreach ($accounts as $account) {
             $date = $account->created_at->copy()->timezone(config('app.timezone'))->toDateString();
             if ($date < $from) {
                 $opening = $opening->plus($account->opening_balance);
@@ -58,10 +61,28 @@ final class AccountReports
         return ['opening' => (string) $opening->toScale(2), 'created_in_period' => (string) $created->toScale(2)];
     }
 
-    /** Sum of every account's current balance, archived accounts included. */
-    public function currentBalance(int|string $userId, string $today): string
+    /** Net effect of one account's transfers: dated before the date when `$to` is null, otherwise inside the inclusive period. */
+    public function transferNet(int|string $userId, int $accountId, string $from, ?string $to = null): string
     {
-        $accounts = Account::forOwner($userId)->get();
+        $net = BigDecimal::zero();
+        $query = Transfer::forOwner($userId)->where(fn ($inner) => $inner->where('source_account_id', $accountId)->orWhere('destination_account_id', $accountId));
+        $query = $to === null ? $query->where('operation_date', '<', $from) : $query->whereBetween('operation_date', [$from, $to]);
+        foreach ($query->get() as $transfer) {
+            $net = $transfer->destination_account_id === $accountId ? $net->plus($transfer->amount) : $net->minus($transfer->amount);
+        }
+
+        return (string) $net->toScale(2);
+    }
+
+    public function owns(int|string $userId, int $accountId): bool
+    {
+        return Account::forOwner($userId)->whereKey($accountId)->exists();
+    }
+
+    /** Sum of the current balance of every account, or of one account, archived accounts included. */
+    public function currentBalance(int|string $userId, string $today, ?int $accountId = null): string
+    {
+        $accounts = Account::forOwner($userId)->when($accountId !== null, fn ($query) => $query->whereKey($accountId))->get();
         $facts = $this->movements->forAccounts($userId, $accounts->modelKeys(), $today);
         $total = BigDecimal::zero();
         foreach ($accounts as $account) {
