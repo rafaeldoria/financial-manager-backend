@@ -6,10 +6,15 @@ use App\Modules\Entries\Http\Requests\CreateCategoryRequest;
 use App\Modules\Entries\Http\Requests\DeleteCategoryRequest;
 use App\Modules\Entries\Http\Requests\RenameCategoryRequest;
 use App\Modules\Entries\Models\Category;
+use App\Modules\Entries\Models\Entry;
+use App\Modules\Entries\Models\InstallmentPlan;
+use App\Modules\Entries\Models\RecurringSeries;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 final class CategoryController
@@ -67,12 +72,18 @@ final class CategoryController
     public function destroy(DeleteCategoryRequest $request, string $category): Response
     {
         try {
-            $deleted = Category::forOwner($request->user()->getAuthIdentifier())->whereKey($category)->delete();
+            DB::transaction(function () use ($request, $category): void {
+                $owned = Category::forOwner($request->user()->getAuthIdentifier())->lockForUpdate()->findOrFail($category);
+                if (Entry::where('category_id', $owned->getKey())->exists()
+                    || RecurringSeries::where('category_id', $owned->getKey())->exists()
+                    || InstallmentPlan::where('category_id', $owned->getKey())->exists()) {
+                    throw ValidationException::withMessages(['category' => 'This category is in use and cannot be deleted.']);
+                }
+                $owned->delete();
+            }, 3);
         } catch (QueryException) {
             throw new RuntimeException('Unable to delete the category.');
         }
-
-        abort_unless($deleted === 1, Response::HTTP_NOT_FOUND);
 
         return response()->noContent();
     }

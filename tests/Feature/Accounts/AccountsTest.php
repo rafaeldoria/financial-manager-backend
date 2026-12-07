@@ -38,6 +38,7 @@ final class AccountsTest extends TestCase
                 'name' => $name,
                 'current_balance' => $amount,
                 'status' => 'active',
+                'can_archive' => false,
             ];
             $response->assertExactJson(['data' => $data]);
             $this->assertDatabaseHas('accounts', [
@@ -147,12 +148,14 @@ final class AccountsTest extends TestCase
         $this->getJson($url)->assertOk()->assertExactJson(['data' => [
             ...$account,
             'opening_balance' => '123.45',
+            'opening_balance_editable' => true,
         ]]);
 
         $this->patchJson($url, ['name' => 'Everyday checking'])->assertOk()->assertExactJson(['data' => [
             ...$account,
             'name' => 'Everyday checking',
             'opening_balance' => '123.45',
+            'opening_balance_editable' => true,
         ]]);
         $this->assertDatabaseHas('accounts', [
             'id' => $account['id'],
@@ -167,11 +170,12 @@ final class AccountsTest extends TestCase
                 'name' => 'Everyday checking',
                 'current_balance' => $amount,
                 'status' => 'active',
+                'can_archive' => false,
             ];
             $this->patchJson($url, ['opening_balance' => $amount])->assertOk()
-                ->assertExactJson(['data' => [...$expected, 'opening_balance' => $amount]]);
+                ->assertExactJson(['data' => [...$expected, 'opening_balance' => $amount, 'opening_balance_editable' => true]]);
             $this->getJson($url)->assertOk()
-                ->assertExactJson(['data' => [...$expected, 'opening_balance' => $amount]]);
+                ->assertExactJson(['data' => [...$expected, 'opening_balance' => $amount, 'opening_balance_editable' => true]]);
             $this->getJson('/api/accounts')->assertOk()->assertExactJson(['data' => [$expected]]);
             $this->assertDatabaseHas('accounts', ['id' => $account['id'], 'opening_balance' => $amount]);
         }
@@ -200,6 +204,7 @@ final class AccountsTest extends TestCase
         $this->getJson($url)->assertOk()->assertExactJson(['data' => [
             ...$account,
             'opening_balance' => '10.25',
+            'opening_balance_editable' => true,
         ]]);
         $this->assertDatabaseHas('accounts', [
             'id' => $account['id'],

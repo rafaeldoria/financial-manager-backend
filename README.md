@@ -93,7 +93,7 @@ Account responses also include `status`. In this increment all accounts are `act
 | `GET /api/accounts/{account}` | `200 OK` with the owner's account in `data`, including `opening_balance` for the edit form. |
 | `PATCH /api/accounts/{account}` | `200 OK` with the updated account in the same shape. Send at least one of `name` and `opening_balance`. Omitted fields keep their existing values. |
 
-These endpoints retain the same verified-email requirement, validation rules, and CSRF protection for writes. A missing account or an account owned by another user returns `404`. An opening-balance change is allowed for the accounts in this slice, which have no persisted financial links. Slices that introduce those links must enforce opening-balance eligibility before enabling their flows.
+These endpoints retain the same verified-email requirement, validation rules, and CSRF protection for writes. A missing account or an account owned by another user returns `404`. An opening-balance change is allowed while the account has no financial links. A linked account still accepts a separate name update.
 
 ### Delete a financial account
 
@@ -116,3 +116,41 @@ Each category contains `id`, `name`, `type` and `origin` (`predefined` or `custo
 Both routes return `404` for unknown IDs, predefined categories, and custom categories belonging to another user.
 
 Send `DELETE /api/categories/{id}` with JSON `{"confirmed": true}` after the user confirms. The request uses the verified session and CSRF protection for writes. An owned custom category is removed with `204 No Content`. Missing or invalid confirmation returns `422` without deleting it. Unknown IDs, predefined categories, and another user's custom categories return `404`.
+
+### Income
+
+`GET /api/income?page=1` returns `data.items`, `data.page` and `data.has_more`. Each page contains up to 20 entries, newest ID first. `GET /api/income/{id}` returns one entry. Reads and writes apply the same verified session, CSRF, and `X-Session-Context` rules as Accounts.
+
+Send `POST /api/income` to create or `PATCH /api/income/{id}` to replace editable fields. Supply `description`, positive BRL `amount` as a decimal string such as `"12.34"`, `account_id`, `category_id`, and `expected_date` as `YYYY-MM-DD`. Creation defaults to `status: "pending"`; updates require a status. Use `"received"` with an `actual_date` on or before today to record receipt. Pending clears the actual date. A pending response includes `due` (`overdue`, `today`, or `future`) based on `America/Sao_Paulo`. Confirm deletion with `DELETE /api/income/{id}` and `{"confirmed": true}`. Missing or inaccessible IDs return `404`, invalid fields or references return `422`, and successful deletion returns `204`.
+
+Accounts include `can_archive`; detail also includes `opening_balance_editable`. Linked income prevents account deletion, opening-balance changes, and deletion of its category. `POST /api/accounts/{id}/archive` and `POST /api/accounts/{id}/reactivate` return updated account details. Archiving requires financial links, a zero current balance, and no pending entries. Archived accounts retain their history and must be reactivated before entry changes.
+
+### Expenses
+
+`GET /api/expenses` and `GET /api/expenses/{id}` use the Income pagination and response format. Use the same fields for `POST /api/expenses` and `PATCH /api/expenses/{id}`, with `status: "paid"` and an actual payment date to record payment. Creation defaults to pending. A single-payment card purchase is one pending expense and is settled through its own detail. Both pending and paid expenses protect account and category links and block opening-balance changes. Pending expenses prevent archival.
+
+Every expense creation requires a UUID in `submission_id`. Retry a submission with the same UUID and editable fields. A replay returns the existing expense with `200`. Reusing a UUID with different fields or after deleting its expense returns `422`. Use a fresh UUID for each separate purchase, even when the details match.
+
+A payment that would leave the account negative returns `422` with `code: "negative_balance"` and `resulting_balance` as a decimal string. After the user confirms, repeat the payment with this value in `confirmed_balance`. The server rechecks the resulting balance and shows another confirmation if it is negative and has changed. Declining the confirmation leaves the expense and balance intact. Delete with `DELETE /api/expenses/{id}` and `{"confirmed": true}`.
+
+### Transfers
+
+`GET /api/transfers?page=1` returns up to 20 transfers in `data.items`, with `data.page` and `data.has_more`. Each transfer appears once with its ID, source and destination account IDs, exact amount, and operation date. `GET /api/transfers/{id}` returns its details.
+
+Use `POST /api/transfers` to create and `PATCH /api/transfers/{id}` to replace a transfer. Supply `source_account_id`, `destination_account_id`, a positive BRL decimal string `amount`, and `operation_date` as `YYYY-MM-DD` on or before today in `America/Sao_Paulo`. Both accounts must be distinct, owned and active. `DELETE /api/transfers/{id}` requires `{"confirmed": true}` and returns `204`. All transfer operations retain the verified session, CSRF, and `X-Session-Context` conventions.
+
+A change that reduces an affected account's balance below zero returns `422` with `code: "negative_balance"` and `resulting_balances`, keyed by account ID. After the user confirms, resend that map in `confirmed_balances`. The server checks the current result again while holding the account locks. A transfer protects both account links from deletion and opening-balance changes. An eligible archived account keeps its transfer history and must be reactivated before it can participate in a transfer or correction.
+
+### Recurring entries
+
+`GET /api/recurrences?page=1` lists the owner's series. `GET /api/recurrences/{id}` returns one series. To create with `POST /api/recurrences`, supply `type` (`income` or `expense`), `description`, positive decimal-string `amount`, `account_id`, `category_id`, `frequency` (`weekly`, `monthly`, or `yearly`), `start_date`, and optional `end_date`. Dates use `YYYY-MM-DD`.
+
+`POST /api/recurrences/{id}/occurrences` accepts a required `through` date and optional `page`. It resolves up to 120 missing scheduled dates per request. Repeat with the same bound until `data.complete` is true. `data.items`, `data.page` and `data.has_more` describe the current page. Pending rows are bounded by expected date, and settled rows by actual date. The occurrence IDs belong to the ordinary income or expense endpoint; an individually deleted occurrence cannot be regenerated.
+
+Preview with `POST /api/recurrences/{id}/preview` and `action: "cancel"`, or `action: "edit"` with a `replacement` containing the series fields. Confirm with `PATCH /api/recurrences/{id}` sending the same request plus the preview's `data.token`. A stale preview returns a `422` field error and leaves the series unchanged. The existing type remains fixed. Earlier pending and settled entries stay in the history. Verified sessions, CSRF, and `X-Session-Context` follow the existing protected API.
+
+### Installment purchases
+
+`POST /api/installments` creates a plan with `description`, `total_amount` (positive BRL decimal string), `installment_count` (1 to 120, with at least one cent per installment), `first_date` (`YYYY-MM-DD`), `account_id`, `category_id`, and a client-generated UUID `submission_id`. The plan and all expense installments are created in one transaction. Installments split the total in cents, with remainder cents going to the earliest ones. Each installment is dated monthly from `first_date` and stays pending until settled through the ordinary expense endpoints. Replaying the same `submission_id` with the same fields returns the existing plan. Reusing it with different fields returns `422`.
+
+`GET /api/installments?page=1` lists plans, `GET /api/installments/{id}` returns one, and `GET /api/installments/{id}/items?through=YYYY-MM-DD` returns the installments due through that date. The plan's `account_id`, `category_id`, and `description` are the original values. A plan edit changes only the pending installments due today or later, and the plan row keeps the original values. Those references protect the original account and category, while the changed installments protect their new ones. `POST /api/installments/{id}/preview` with `action` set to `cancel`, or to `edit` with a `replacement`, returns the affected installments and a token. Confirm with `PATCH /api/installments/{id}` by resending the same body with `token`. A stale token returns `422` and changes nothing.
