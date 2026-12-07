@@ -14,6 +14,7 @@ use App\Modules\Entries\Http\Controllers\RecurrenceController;
 use App\Modules\Identity\Http\Controllers\CurrentUserController;
 use App\Modules\Identity\Http\Controllers\ListTimeZonesController;
 use App\Modules\Reporting\Http\Controllers\CashFlowController;
+use App\Modules\Reporting\Http\Controllers\DashboardController;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -70,6 +71,10 @@ Route::middleware([AcceptJson::class, 'auth:sanctum', 'verified', RequireSession
     Route::post('/cash-flow/prepare', CashFlowPreparation::class);
     Route::get('/cash-flow/movements', [CashFlowController::class, 'movements']);
     Route::get('/cash-flow/summary', [CashFlowController::class, 'summary']);
+
+    Route::get('/dashboard/summary', [DashboardController::class, 'summary']);
+    Route::get('/dashboard/comparison', [DashboardController::class, 'comparison']);
+    Route::get('/dashboard/categories', [DashboardController::class, 'categories']);
 
     foreach (['income' => 'income', 'expenses' => 'expense'] as $path => $type) {
         Route::get('/'.$path, [EntryController::class, 'index'])->defaults('type', $type);
