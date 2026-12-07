@@ -13,6 +13,7 @@ return new class extends Migration
             $table->foreignId('user_id')->constrained();
             $table->string('name');
             $table->decimal('opening_balance', 15, 2);
+            $table->boolean('archived')->default(false);
             $table->timestamps();
         });
     }

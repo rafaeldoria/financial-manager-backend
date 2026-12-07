@@ -5,8 +5,8 @@ namespace App\Modules\Reporting\Http\Controllers;
 use App\Modules\Accounts\PublicApi\AccountReports;
 use App\Modules\Entries\PublicApi\EntryMovements;
 use App\Modules\Reporting\CashFlowSummary;
+use App\Support\BusinessDate;
 use Brick\Math\BigDecimal;
-use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -56,7 +56,7 @@ final class CashFlowController
     {
         $userId = $request->user()->getAuthIdentifier();
         [$month, $from, $to] = $this->period($request);
-        $today = $this->today();
+        $today = BusinessDate::today();
         $account = $this->filters($request, $userId)['account_id'] ?? null;
 
         return response()->json(['data' => ['month' => $month, ...$this->summary->forPeriod($userId, $from, $to, $today, $account)]]);
@@ -66,8 +66,8 @@ final class CashFlowController
     private function period(Request $request): array
     {
         $month = $request->validate(['month' => ['sometimes', 'date_format:Y-m']])['month']
-            ?? CarbonImmutable::now(config('app.timezone'))->format('Y-m');
-        $start = CarbonImmutable::createFromFormat('!Y-m', $month, config('app.timezone'));
+            ?? BusinessDate::now()->format('Y-m');
+        $start = BusinessDate::month($month);
 
         return [$month, $start->toDateString(), $start->endOfMonth()->toDateString()];
     }
@@ -111,10 +111,5 @@ final class CashFlowController
         }
 
         return [...$row, 'account' => $labels[$row['account_id']] ?? null];
-    }
-
-    private function today(): string
-    {
-        return now(config('app.timezone'))->toDateString();
     }
 }

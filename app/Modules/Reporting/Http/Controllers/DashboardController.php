@@ -4,6 +4,7 @@ namespace App\Modules\Reporting\Http\Controllers;
 
 use App\Modules\Entries\PublicApi\EntryMovements;
 use App\Modules\Reporting\CashFlowSummary;
+use App\Support\BusinessDate;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
@@ -69,6 +70,6 @@ final class DashboardController
 
     private function now(): CarbonImmutable
     {
-        return CarbonImmutable::now(config('app.timezone'));
+        return BusinessDate::now();
     }
 }

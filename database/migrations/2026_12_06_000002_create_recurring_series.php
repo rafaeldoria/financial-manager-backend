@@ -13,10 +13,10 @@ return new class extends Migration
             $table->foreignId('user_id')->constrained();
             $table->foreignId('account_id')->constrained();
             $table->foreignId('category_id')->constrained();
-            $table->string('type', 7);
+            $table->enum('type', ['income', 'expense']);
             $table->string('description');
             $table->decimal('amount', 15, 2);
-            $table->string('frequency', 7);
+            $table->enum('frequency', ['weekly', 'monthly', 'yearly']);
             $table->date('start_date');
             $table->date('end_date')->nullable();
             $table->date('next_date')->nullable();

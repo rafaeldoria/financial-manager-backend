@@ -132,8 +132,7 @@ final class AccountsTest extends TestCase
 
         $this->postJson('/api/accounts', ['name' => 'Private wallet', 'opening_balance' => '1234567.89'])
             ->assertInternalServerError()->assertDontSee('Private wallet')->assertDontSee('1234567.89');
-        Exceptions::assertReported(fn (RuntimeException $exception) => $exception->getMessage() === 'Unable to create the financial account.'
-            && $exception->getPrevious() === null);
+        Exceptions::assertReported(QueryException::class);
         $this->assertDatabaseCount('accounts', 0);
     }
 

@@ -2,14 +2,20 @@
 
 namespace App\Modules\Entries\Http\Requests;
 
+use App\Support\BusinessDate;
 use Illuminate\Foundation\Http\FormRequest;
 
 final class RecurrenceRequest extends FormRequest
 {
+    public const int MAX_START_AGE_YEARS = 10;
+
     public function rules(): array
     {
         $creating = $this->route('series') === null;
         $prefix = $creating ? '' : 'replacement.';
+        // Preparing a series creates every occurrence up to the projection horizon, so a new series starts within a bounded window.
+        // An edit only schedules from today on, so it keeps the series' original start.
+        $earliest = $creating ? BusinessDate::now()->subYears(self::MAX_START_AGE_YEARS)->toDateString() : '1000-01-01';
         $fields = [
             'type' => ['required', 'in:income,expense'],
             'description' => ['required', 'string', 'max:255'],
@@ -17,7 +23,7 @@ final class RecurrenceRequest extends FormRequest
             'account_id' => ['required', 'integer', 'min:1'],
             'category_id' => ['required', 'integer', 'min:1'],
             'frequency' => ['required', 'in:weekly,monthly,yearly'],
-            'start_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:1000-01-01'],
+            'start_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.$earliest],
             'end_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:'.$prefix.'start_date'],
         ];
 

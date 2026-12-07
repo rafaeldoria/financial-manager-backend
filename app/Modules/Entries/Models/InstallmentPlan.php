@@ -2,8 +2,7 @@
 
 namespace App\Modules\Entries\Models;
 
-use Illuminate\Database\Eloquent\Attributes\Scope;
-use Illuminate\Database\Eloquent\Builder;
+use App\Support\OwnedByUser;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -17,6 +16,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 final class InstallmentPlan extends Model
 {
+    use OwnedByUser;
+
     protected $table = 'installment_plans';
 
     protected $fillable = ['account_id', 'category_id', 'description', 'total_amount', 'installment_count', 'first_date'];
@@ -24,12 +25,5 @@ final class InstallmentPlan extends Model
     protected function casts(): array
     {
         return ['account_id' => 'integer', 'category_id' => 'integer', 'total_amount' => 'decimal:2', 'installment_count' => 'integer', 'revision' => 'integer'];
-    }
-
-    /** @param Builder<InstallmentPlan> $query */
-    #[Scope]
-    protected function forOwner(Builder $query, int|string $userId): void
-    {
-        $query->where('user_id', $userId);
     }
 }

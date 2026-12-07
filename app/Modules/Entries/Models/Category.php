@@ -2,6 +2,7 @@
 
 namespace App\Modules\Entries\Models;
 
+use App\Support\OwnedByUser;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -13,16 +14,11 @@ use Illuminate\Database\Eloquent\Model;
  */
 final class Category extends Model
 {
+    use OwnedByUser;
+
     public $timestamps = false;
 
     protected $fillable = ['name', 'type'];
-
-    /** @param Builder<Category> $query */
-    #[Scope]
-    protected function forOwner(Builder $query, int|string $userId): void
-    {
-        $query->where('user_id', $userId);
-    }
 
     /** @param Builder<Category> $query */
     #[Scope]

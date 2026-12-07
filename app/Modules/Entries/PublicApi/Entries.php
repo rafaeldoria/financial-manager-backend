@@ -4,6 +4,8 @@ namespace App\Modules\Entries\PublicApi;
 
 use App\Modules\Entries\Models\Category;
 use App\Modules\Entries\Models\Entry;
+use App\Support\BusinessDate;
+use Brick\Math\BigDecimal;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -90,9 +92,34 @@ final class Entries
         DB::table('expense_submissions')->where(['user_id' => $userId, 'submission_id' => $key])->update(['entry_id' => $entryId, 'completed' => true]);
     }
 
+    /**
+     * How each account's current balance changes when an entry goes from $original to $replacement.
+     * Only settled entries count; either side may be null (creation, deletion) or pending.
+     *
+     * @param  array{account_id: int, amount: string, actual_date: string|null}|null  $original
+     * @param  array{account_id: int, amount: string, actual_date: string|null}|null  $replacement
+     * @return array<int, BigDecimal>
+     */
+    public function balanceChanges(string $type, ?array $original, ?array $replacement): array
+    {
+        $today = BusinessDate::today();
+        $changes = [];
+        foreach ([[$original, true], [$replacement, false]] as [$entry, $removed]) {
+            if ($entry === null || $entry['actual_date'] === null || $entry['actual_date'] > $today) {
+                continue;
+            }
+
+            $effect = BigDecimal::of($entry['amount']);
+            $effect = ($type === 'expense') === $removed ? $effect : $effect->negated();
+            $changes[$entry['account_id']] = ($changes[$entry['account_id']] ?? BigDecimal::zero())->plus($effect);
+        }
+
+        return $changes;
+    }
+
     public function entryData(Entry $entry): array
     {
-        $today = now(config('app.timezone'))->toDateString();
+        $today = BusinessDate::today();
         $pending = $entry->actual_date === null;
 
         return [

@@ -4,16 +4,34 @@ namespace App\Modules\Reporting;
 
 use App\Modules\Accounts\PublicApi\AccountReports;
 use App\Modules\Entries\PublicApi\EntryMovements;
+use App\Modules\Entries\PublicApi\RecurrenceForecast;
 use Brick\Math\BigDecimal;
+use Illuminate\Http\Exceptions\HttpResponseException;
 
 /** Monthly balances and projection shared by Cash Flow and the Dashboard. */
 final class CashFlowSummary
 {
-    public function __construct(private readonly EntryMovements $entries, private readonly AccountReports $accounts) {}
+    public function __construct(
+        private readonly EntryMovements $entries,
+        private readonly AccountReports $accounts,
+        private readonly RecurrenceForecast $forecast,
+    ) {}
 
-    /** @return array<string, string> */
+    /**
+     * Refuses to answer while recurring occurrences through the period end are not prepared, so a projection
+     * is never shown as definitive when it is missing scheduled movements.
+     *
+     * @return array<string, string>
+     */
     public function forPeriod(int|string $userId, string $from, string $to, string $today, ?int $account = null): array
     {
+        if ($this->forecast->hasUnprepared($userId, $to, $account)) {
+            throw new HttpResponseException(response()->json([
+                'message' => 'Prepare the period before requesting its projection.',
+                'code' => 'projection_not_prepared',
+            ], 422));
+        }
+
         $totals = $this->entries->totals($userId, $from, $to, $today, $account);
         $balances = $this->accounts->openingBalances($userId, $from, $to, $account);
         $opening = BigDecimal::of($balances['opening'])->plus(BigDecimal::of($totals['before_income'])->minus($totals['before_expense']));

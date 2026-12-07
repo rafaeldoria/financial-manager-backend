@@ -131,7 +131,7 @@ Accounts include `can_archive`; detail also includes `opening_balance_editable`.
 
 Every expense creation requires a UUID in `submission_id`. Retry a submission with the same UUID and editable fields. A replay returns the existing expense with `200`. Reusing a UUID with different fields or after deleting its expense returns `422`. Use a fresh UUID for each separate purchase, even when the details match.
 
-A payment that would leave the account negative returns `422` with `code: "negative_balance"` and `resulting_balance` as a decimal string. After the user confirms, repeat the payment with this value in `confirmed_balance`. The server rechecks the resulting balance and shows another confirmation if it is negative and has changed. Declining the confirmation leaves the expense and balance intact. Delete with `DELETE /api/expenses/{id}` and `{"confirmed": true}`.
+Any change to a paid expense or a received income that would leave an account negative returns `422` with `code: "negative_balance"`, `resulting_balances` keyed by account ID and, when only one account is affected, `resulting_balance` as a decimal string. This covers recording or editing a payment and also editing, moving, reverting to pending, or deleting a received income. After the user confirms, repeat the request with that value in `confirmed_balance` (the entry's own account) or the map in `confirmed_balances`. The server rechecks the resulting balance and asks again if it is negative and has changed. Declining the confirmation leaves the entry and balance intact. Delete with `DELETE /api/expenses/{id}` or `DELETE /api/income/{id}` and `{"confirmed": true}`, plus `confirmed_balances` when confirming a negative balance.
 
 ### Transfers
 
@@ -145,12 +145,44 @@ A change that reduces an affected account's balance below zero returns `422` wit
 
 `GET /api/recurrences?page=1` lists the owner's series. `GET /api/recurrences/{id}` returns one series. To create with `POST /api/recurrences`, supply `type` (`income` or `expense`), `description`, positive decimal-string `amount`, `account_id`, `category_id`, `frequency` (`weekly`, `monthly`, or `yearly`), `start_date`, and optional `end_date`. Dates use `YYYY-MM-DD`.
 
-`POST /api/recurrences/{id}/occurrences` accepts a required `through` date and optional `page`. It resolves up to 120 missing scheduled dates per request. Repeat with the same bound until `data.complete` is true. `data.items`, `data.page` and `data.has_more` describe the current page. Pending rows are bounded by expected date, and settled rows by actual date. The occurrence IDs belong to the ordinary income or expense endpoint; an individually deleted occurrence cannot be regenerated.
+A new series must start no earlier than 10 years before today; a larger start date returns `422`. `POST /api/cash-flow/prepare` creates the due occurrences through the month end, at most 1,000 per request, and answers `data.complete`: repeat it until it is `true`. A failure leaves nothing behind.
+
+`GET /api/cash-flow/summary` and `GET /api/dashboard/summary` return `422` with `code: "projection_not_prepared"` while an active series still has unprepared occurrences through the period end. `POST /api/recurrences/{id}/occurrences` accepts a required `through` date and optional `page`. It resolves up to 120 missing scheduled dates per request. Repeat with the same bound until `data.complete` is true. `data.items`, `data.page` and `data.has_more` describe the current page. Pending rows are bounded by expected date, and settled rows by actual date. The occurrence IDs belong to the ordinary income or expense endpoint; an individually deleted occurrence cannot be regenerated.
 
 Preview with `POST /api/recurrences/{id}/preview` and `action: "cancel"`, or `action: "edit"` with a `replacement` containing the series fields. Confirm with `PATCH /api/recurrences/{id}` sending the same request plus the preview's `data.token`. A stale preview returns a `422` field error and leaves the series unchanged. The existing type remains fixed. Earlier pending and settled entries stay in the history. Verified sessions, CSRF, and `X-Session-Context` follow the existing protected API.
 
 ### Installment purchases
 
-`POST /api/installments` creates a plan with `description`, `total_amount` (positive BRL decimal string), `installment_count` (1 to 120, with at least one cent per installment), `first_date` (`YYYY-MM-DD`), `account_id`, `category_id`, and a client-generated UUID `submission_id`. The plan and all expense installments are created in one transaction. Installments split the total in cents, with remainder cents going to the earliest ones. Each installment is dated monthly from `first_date` and stays pending until settled through the ordinary expense endpoints. Replaying the same `submission_id` with the same fields returns the existing plan. Reusing it with different fields returns `422`.
+`POST /api/installments` creates a plan with `description`, `total_amount` (positive BRL decimal string), `installment_count` (1 to 120, with at least one cent per installment), `first_date` (`YYYY-MM-DD`), `account_id`, `category_id`, and a client-generated UUID `submission_id`. The plan and all expense installments are created in one transaction. Installments split the total in cents, with the regular amount rounded down to the cent and the last installment absorbing the difference (BRL 100.00 in three installments is 33.33, 33.33 and 33.34). Each installment is dated monthly from `first_date` and stays pending until settled through the ordinary expense endpoints. Replaying the same `submission_id` with the same fields returns the existing plan. Reusing it with different fields returns `422`.
 
 `GET /api/installments?page=1` lists plans, `GET /api/installments/{id}` returns one, and `GET /api/installments/{id}/items?through=YYYY-MM-DD` returns the installments due through that date. The plan's `account_id`, `category_id`, and `description` are the original values. A plan edit changes only the pending installments due today or later, and the plan row keeps the original values. Those references protect the original account and category, while the changed installments protect their new ones. `POST /api/installments/{id}/preview` with `action` set to `cancel`, or to `edit` with a `replacement`, returns the affected installments and a token. Confirm with `PATCH /api/installments/{id}` by resending the same body with `token`. A stale token returns `422` and changes nothing.
+
+## Production settings
+
+None of these is applied by the local `.env.example`. Set them in the production environment before the first release:
+
+| Setting | Why |
+| --- | --- |
+| `APP_ENV=production`, `APP_DEBUG=false`, a generated `APP_KEY` | No debug pages and a unique encryption key. |
+| `SESSION_SECURE_COOKIE` (defaults to `true` when `APP_ENV=production`), `SESSION_DRIVER` shared by all instances (`database` or `redis`) | The session cookie is HTTPS-only and survives more than one instance. |
+| `TRUSTED_PROXIES` (addresses or `*`) when a proxy or load balancer terminates TLS | Without it the client IP behind the proxy is wrong, so login and API rate limits count every user together, and HTTPS is not detected. |
+| `LOG_LEVEL` above `debug`, and a log destination with limited access | Logs hold user identifiers; database errors are logged by code only. |
+
+The concurrency tests need the `pcntl` and `posix` PHP extensions, which the Docker image and the CI job provide.
+
+The migrations were reorganized before any release. A local database created from an earlier version must be rebuilt with `php artisan migrate:fresh`.
+
+## Pending before production
+
+- Deferred product features: email verification, logout, password recovery, and the profile with the user time zone (FR-004).
+- Production configuration from the table above, and a first CI run of the concurrency tests on GitHub Actions.
+- Idempotency for income, transfers, and recurring series. Only expenses and installments use `submission_id` today. The expense mechanism (`expense_submissions`) is tied to expense entries, so extending it needs a client-generated `submission_id` on those requests and a generalized store. Do it together with the frontend, because a required field breaks the current client.
+- Email enumeration: registering an existing email answers `422`. Revisit with the verification flow.
+- Pruning `expense_submissions` if its growth ever matters.
+
+## Frontend follow-up
+
+- Deleting a received income can answer `422 negative_balance`. Show the confirmation and resend `DELETE` with `confirmed_balances` (`frontend/src/entries/EntriesPage.jsx`).
+- Installment amounts: the last installment now absorbs the rounding difference.
+- A new recurring series cannot start more than 10 years before today (`422` on `start_date`).
+- `POST /api/cash-flow/prepare` answers `data.complete`. Repeat it until `true` before reading projections, which answer `422 projection_not_prepared` meanwhile.

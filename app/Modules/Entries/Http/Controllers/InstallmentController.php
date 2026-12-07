@@ -5,10 +5,11 @@ namespace App\Modules\Entries\Http\Controllers;
 use App\Modules\Entries\Http\Requests\InstallmentRequest;
 use App\Modules\Entries\Models\InstallmentPlan;
 use App\Modules\Entries\PublicApi\Entries;
+use App\Modules\Entries\PublicApi\EntryAccounts;
 use App\Modules\Entries\Schedules\Installments;
-use Closure;
+use App\Support\BusinessDate;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -17,6 +18,7 @@ use Illuminate\Validation\ValidationException;
 final class InstallmentController
 {
     public function __construct(
+        private readonly EntryAccounts $accounts,
         private readonly Entries $entries,
         private readonly Installments $installments,
     ) {}
@@ -46,7 +48,7 @@ final class InstallmentController
         ]);
         $record = $this->owned($request)->findOrFail($plan);
         $items = $this->installments->items($record)
-            ->whereRaw('COALESCE(actual_date, expected_date) <= ?', [$fields['through']])
+            ->datedThrough($fields['through'])
             ->orderBy('expected_date')->orderBy('id')->simplePaginate(20, page: $fields['page'] ?? 1);
 
         return response()->json(['data' => [
@@ -56,24 +58,22 @@ final class InstallmentController
         ]]);
     }
 
-    public function store(InstallmentRequest $request, Closure $lockAccounts): JsonResponse
+    public function store(InstallmentRequest $request): JsonResponse
     {
         $userId = $request->user()->getAuthIdentifier();
         $fields = $request->fields();
         $submission = $request->validated('submission_id');
 
         try {
-            $plan = $this->write(function () use ($userId, $fields, $submission, $lockAccounts): InstallmentPlan {
-                $lockAccounts($userId, [$fields['account_id']]);
+            $plan = DB::transaction(function () use ($userId, $fields, $submission): InstallmentPlan {
+                $this->accounts->lockActive($userId, [$fields['account_id']]);
                 $this->entries->lockCategory($userId, 'expense', $fields['category_id']);
 
                 return $this->installments->create($userId, $fields, $submission);
-            });
-        } catch (QueryException $exception) {
-            // Only a duplicate submission key is a replay; anything else is a real failure.
-            $plan = ($exception->errorInfo[1] ?? null) === 1062
-                ? InstallmentPlan::forOwner($userId)->where('submission_id', $submission)->first()
-                : null;
+            }, 3);
+        } catch (UniqueConstraintViolationException $exception) {
+            // Only a duplicate submission key is a replay; any other duplicate is a real failure.
+            $plan = InstallmentPlan::forOwner($userId)->where('submission_id', $submission)->first();
             if ($plan === null) {
                 throw $exception;
             }
@@ -89,7 +89,7 @@ final class InstallmentController
     {
         $data = DB::transaction(function () use ($request, $plan): array {
             $record = $this->owned($request)->findOrFail($plan);
-            $today = now(config('app.timezone'))->toDateString();
+            $today = BusinessDate::today();
 
             return $this->installments->preview(
                 $record,
@@ -102,12 +102,12 @@ final class InstallmentController
         return response()->json(['data' => $data]);
     }
 
-    public function update(InstallmentRequest $request, string $plan, Closure $lockAccounts): JsonResponse
+    public function update(InstallmentRequest $request, string $plan): JsonResponse
     {
-        $updated = $this->write(function () use ($request, $plan, $lockAccounts): InstallmentPlan {
+        $updated = DB::transaction(function () use ($request, $plan): InstallmentPlan {
             $userId = $request->user()->getAuthIdentifier();
             $record = $this->owned($request)->lockForUpdate()->findOrFail($plan);
-            $today = now(config('app.timezone'))->toDateString();
+            $today = BusinessDate::today();
             $replacement = $request->fields();
             $affected = $this->installments->affected($record, $today, true);
 
@@ -115,7 +115,7 @@ final class InstallmentController
             if ($replacement !== null) {
                 $accountIds[] = $replacement['account_id'];
             }
-            $lockAccounts($userId, array_values(array_unique($accountIds)));
+            $this->accounts->lockActive($userId, array_values(array_unique($accountIds)));
             if ($replacement !== null) {
                 $this->entries->lockCategory($userId, 'expense', $replacement['category_id']);
             }
@@ -128,7 +128,7 @@ final class InstallmentController
             $this->installments->replace($record, $userId, $affected, $replacement);
 
             return $record;
-        });
+        }, 3);
 
         return response()->json(['data' => $this->data($updated)]);
     }
@@ -137,17 +137,6 @@ final class InstallmentController
     private function owned(Request $request): Builder
     {
         return InstallmentPlan::forOwner($request->user()->getAuthIdentifier());
-    }
-
-    /**
-     * @template T
-     *
-     * @param  callable(): T  $operation
-     * @return T
-     */
-    private function write(callable $operation): mixed
-    {
-        return DB::transaction($operation, 3);
     }
 
     private function sameFields(InstallmentPlan $plan, array $fields): bool

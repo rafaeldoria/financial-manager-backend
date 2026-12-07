@@ -2,9 +2,8 @@
 
 namespace App\Modules\Accounts\Models;
 
+use App\Support\OwnedByUser;
 use Brick\Math\BigDecimal;
-use Illuminate\Database\Eloquent\Attributes\Scope;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -13,17 +12,13 @@ use Illuminate\Database\Eloquent\Model;
  */
 final class Account extends Model
 {
+    use OwnedByUser;
+
     protected $fillable = ['name', 'opening_balance'];
 
     protected function casts(): array
     {
         return ['opening_balance' => 'decimal:2', 'archived' => 'boolean'];
-    }
-
-    #[Scope]
-    protected function forOwner(Builder $query, int|string $userId): void
-    {
-        $query->where('user_id', $userId);
     }
 
     public function balanceWith(string $entryTotal): BigDecimal

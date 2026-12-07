@@ -10,7 +10,7 @@ final class EntryFacts
 {
     /**
      * @param  list<int>  $accountIds
-     * @return array<int, array{linked: true, pending: bool, total: string}>
+     * @return array<int, array{pending: bool, total: string}>
      */
     public function forAccounts(int|string $userId, array $accountIds, string $today): array
     {
@@ -26,7 +26,6 @@ final class EntryFacts
         $facts = [];
         foreach ($rows as $row) {
             $facts[(int) $row->account_id] = [
-                'linked' => true,
                 'pending' => (bool) $row->pending,
                 'total' => (string) $row->total,
             ];
@@ -37,7 +36,7 @@ final class EntryFacts
             ->selectRaw('MAX(next_date IS NOT NULL) AS pending')->toBase()->get();
         foreach ($series as $row) {
             $id = (int) $row->account_id;
-            $facts[$id] ??= ['linked' => true, 'pending' => false, 'total' => '0.00'];
+            $facts[$id] ??= ['pending' => false, 'total' => '0.00'];
             $facts[$id]['pending'] = $facts[$id]['pending'] || (bool) $row->pending;
         }
 
@@ -45,7 +44,7 @@ final class EntryFacts
             ->distinct()->pluck('account_id');
         foreach ($plans as $accountId) {
             $id = (int) $accountId;
-            $facts[$id] ??= ['linked' => true, 'pending' => false, 'total' => '0.00'];
+            $facts[$id] ??= ['pending' => false, 'total' => '0.00'];
         }
 
         return $facts;

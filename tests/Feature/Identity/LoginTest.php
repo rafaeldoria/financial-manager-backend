@@ -80,6 +80,42 @@ final class LoginTest extends TestCase
         $this->readCurrentUser($login)->assertOk()->assertExactJson(['email' => self::EMAIL]);
     }
 
+    public function test_failures_against_one_account_do_not_block_another_account(): void
+    {
+        $this->createAccount(self::EMAIL, self::PASSWORD);
+        $this->createAccount(self::SECOND_EMAIL, self::SECOND_PASSWORD);
+        $this->startBrowserSession();
+        $this->freezeTime();
+
+        foreach (range(1, 5) as $_) {
+            $this->postJson('/api/login', $this->credentials(password: 'wrong account passphrase'))->assertUnauthorized();
+        }
+        $this->postJson('/api/login', $this->credentials())->assertTooManyRequests();
+
+        $this->postJson('/api/login', $this->credentials(self::SECOND_EMAIL, self::SECOND_PASSWORD))->assertNoContent();
+    }
+
+    public function test_one_address_cannot_spray_failures_across_many_accounts(): void
+    {
+        $this->createAccount(self::EMAIL, self::PASSWORD);
+        $this->startBrowserSession();
+        $this->freezeTime();
+
+        foreach (range(1, 20) as $number) {
+            $this->postJson('/api/login', $this->credentials("nobody{$number}@example.test", 'wrong account passphrase'))->assertUnauthorized();
+        }
+
+        $this->postJson('/api/login', $this->credentials())->assertTooManyRequests();
+    }
+
+    public function test_a_malformed_email_is_a_validation_error_and_never_a_server_error(): void
+    {
+        $this->startBrowserSession();
+
+        $this->postJson('/api/login', ['email' => ['a@example.test'], 'password' => 'wrong account passphrase'])
+            ->assertUnprocessable()->assertJsonValidationErrors('email');
+    }
+
     public function test_invalid_input_missing_csrf_and_invalid_csrf_cannot_establish_a_session(): void
     {
         $this->createAccount(self::EMAIL, self::PASSWORD);
@@ -110,8 +146,7 @@ final class LoginTest extends TestCase
         $this->postJson('/api/login', $this->credentials())->assertInternalServerError()
             ->assertDontSee(self::EMAIL)->assertDontSee(self::PASSWORD);
         Exceptions::assertReportedCount(1);
-        Exceptions::assertReported(fn (RuntimeException $exception) => $exception->getMessage() === 'Unable to check login credentials.'
-            && $exception->getPrevious() === null);
+        Exceptions::assertReported(QueryException::class);
         $this->assertGuestSession($guest);
     }
 

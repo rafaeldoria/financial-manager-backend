@@ -2,15 +2,14 @@
 
 namespace Tests\Feature\Entries;
 
-use App\Modules\Identity\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Hash;
+use Tests\Concerns\CreatesFinancialData;
 use Tests\Concerns\UsesBrowserSession;
 use Tests\TestCase;
 
 final class IncomeTest extends TestCase
 {
-    use RefreshDatabase, UsesBrowserSession;
+    use CreatesFinancialData, RefreshDatabase, UsesBrowserSession;
 
     public function test_receipt_corrections_and_deletion_replace_the_exact_balance_effect(): void
     {
@@ -23,7 +22,7 @@ final class IncomeTest extends TestCase
         foreach (['2026-12-03' => 'overdue', '2026-12-04' => 'today', '2026-12-05' => 'future'] as $date => $label) {
             $this->postJson('/api/income', [...$fields, 'expected_date' => $date])->assertCreated()->assertJsonPath('data.due', $label);
         }
-        $this->balance($account, '9999999999999.98');
+        $this->assertBalance($account, '9999999999999.98');
         $id = $this->postJson('/api/income', [...$fields, 'category_id' => (string) $fields['category_id']])->assertCreated()->assertJsonPath('data.status', 'pending')->assertJsonPath('data.category_id', $fields['category_id'])->json('data.id');
         $url = '/api/income/'.$id;
 
@@ -31,21 +30,21 @@ final class IncomeTest extends TestCase
         $received = [...$fields, 'status' => 'received', 'actual_date' => '2026-12-04'];
         $this->patchJson($url, $received)->assertOk()->assertJsonPath('data.expected_date', '2026-12-05')
             ->assertJsonPath('data.actual_date', '2026-12-04')->assertJsonPath('data.due', null);
-        $this->balance($account, '10000000000000.09');
+        $this->assertBalance($account, '10000000000000.09');
 
         $moved = [...$received, 'account_id' => $destination, 'amount' => '0.12', 'actual_date' => '2026-12-03'];
         $this->patchJson($url, $moved)->assertOk();
-        $this->balance($account, '9999999999999.98');
-        $this->balance($destination, '0.12');
+        $this->assertBalance($account, '9999999999999.98');
+        $this->assertBalance($destination, '0.12');
 
         $this->patchJson($url, [...$moved, 'status' => 'pending'])->assertOk()->assertJsonPath('data.actual_date', null);
-        $this->balance($destination, '0.00');
+        $this->assertBalance($destination, '0.00');
         $this->patchJson($url, $moved)->assertOk();
         $this->deleteJson($url)->assertUnprocessable();
-        $this->balance($destination, '0.12');
+        $this->assertBalance($destination, '0.12');
         $this->deleteJson($url, ['confirmed' => true])->assertNoContent();
         $this->getJson($url)->assertNotFound();
-        $this->balance($destination, '0.00');
+        $this->assertBalance($destination, '0.00');
 
         for ($index = 0; $index < 18; $index++) {
             $this->postJson('/api/income', $fields)->assertCreated();
@@ -133,43 +132,14 @@ final class IncomeTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors('account_id');
         $this->deleteJson('/api/income/'.$paid, ['confirmed' => true])->assertUnprocessable();
         $this->postJson($accountUrl.'/reactivate')->assertOk()->assertJsonPath('data.status', 'active');
-        $this->deleteJson('/api/income/'.$paid, ['confirmed' => true])->assertNoContent();
+        $this->deleteJson('/api/income/'.$paid, ['confirmed' => true, 'confirmed_balances' => [$account => '-0.11']])->assertNoContent();
         $this->patchJson($accountUrl, ['opening_balance' => '1.00'])->assertOk()->assertJsonPath('data.current_balance', '1.00');
         $this->deleteJson('/api/categories/'.$category, ['confirmed' => true])->assertNoContent();
         $this->deleteJson($accountUrl)->assertNoContent();
     }
 
-    private function signIn(string $email, bool $verified = true): void
-    {
-        $user = User::firstOrCreate(['email' => $email], ['password' => Hash::make('browser-password')]);
-        if ($verified && ! $user->hasVerifiedEmail()) {
-            $user->markEmailAsVerified();
-        }
-
-        $this->signInBrowser($user, 'browser-password');
-        $sessionContext = $this->getJson('/api/accounts')->headers->get('X-Session-Context');
-        if ($sessionContext !== null) {
-            $this->withHeader('X-Session-Context', $sessionContext);
-        }
-    }
-
-    private function account(string $balance): int
-    {
-        return $this->postJson('/api/accounts', ['name' => 'Wallet', 'opening_balance' => $balance])->assertCreated()->json('data.id');
-    }
-
-    private function category(string $type): int
-    {
-        return $this->postJson('/api/categories', ['name' => 'Category', 'type' => $type])->assertCreated()->json('data.id');
-    }
-
     private function fields(int $account, int $category): array
     {
         return ['description' => 'Monthly income', 'amount' => '0.11', 'expected_date' => '2026-12-05', 'account_id' => $account, 'category_id' => $category];
-    }
-
-    private function balance(int $account, string $amount): void
-    {
-        $this->getJson('/api/accounts/'.$account)->assertOk()->assertJsonPath('data.current_balance', $amount);
     }
 }
