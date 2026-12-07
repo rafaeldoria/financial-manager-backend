@@ -157,6 +157,101 @@ final class CashFlowTest extends TestCase
         $this->getJson('/api/cash-flow/movements')->assertForbidden();
     }
 
+    public function test_prepared_recurrences_and_installments_feed_list_and_projection_once(): void
+    {
+        $this->signIn('first@example.test');
+        $wallet = $this->account('1000.00');
+        $category = $this->category('expense');
+        $this->postJson('/api/recurrences', ['account_id' => $wallet, 'category_id' => $category, 'type' => 'expense', 'frequency' => 'monthly',
+            'start_date' => '2026-05-31', 'amount' => '10.00', 'description' => 'Rent'])->assertCreated();
+        $this->postJson('/api/installments', ['account_id' => $wallet, 'category_id' => $category, 'total_amount' => '100.00', 'installment_count' => 3,
+            'first_date' => '2026-06-20', 'description' => 'Phone', 'submission_id' => (string) Str::uuid()])->assertCreated();
+
+        $this->getJson('/api/cash-flow/movements?month=2026-07')->assertOk()->assertJsonCount(1, 'data.items');
+        $this->getJson('/api/cash-flow/summary?month=2026-07')->assertOk()->assertJsonPath('data.projected_balance', '933.33');
+        $this->assertDatabaseCount('entries', 3);
+
+        foreach ([1, 2] as $_) {
+            $this->postJson('/api/cash-flow/prepare', ['month' => '2026-07'])->assertOk()->assertJsonPath('data.prepared_through', '2026-07-31');
+        }
+        $this->assertDatabaseCount('entries', 6);
+        $this->getJson('/api/cash-flow/movements?month=2026-07')->assertOk()->assertJsonCount(2, 'data.items');
+        $this->getJson('/api/cash-flow/summary?month=2026-07')->assertOk()->assertJsonPath('data.projected_balance', '903.33');
+
+        $rent = collect($this->getJson('/api/cash-flow/movements?month=2026-07')->json('data.items'))->firstWhere('description', 'Rent');
+        $this->deleteJson('/api/expenses/'.$rent['id'], ['confirmed' => true])->assertNoContent();
+        $this->postJson('/api/cash-flow/prepare', ['month' => '2026-07'])->assertOk();
+        $this->assertDatabaseCount('entries', 5);
+        $this->getJson('/api/cash-flow/summary?month=2026-07')->assertOk()->assertJsonPath('data.projected_balance', '913.33');
+
+        $this->postJson('/api/cash-flow/prepare', ['month' => 'x'])->assertUnprocessable();
+        $this->postJson('/api/cash-flow/prepare', ['month' => '9999-12'])->assertUnprocessable();
+    }
+
+    public function test_preparation_is_scoped_to_the_owner(): void
+    {
+        $this->signIn('first@example.test');
+        $wallet = $this->account('0.00');
+        $category = $this->category('income');
+        $this->postJson('/api/recurrences', ['account_id' => $wallet, 'category_id' => $category, 'type' => 'income', 'frequency' => 'monthly',
+            'start_date' => '2026-06-01', 'amount' => '5.00', 'description' => 'Pay'])->assertCreated();
+
+        $this->app['auth']->forgetGuards();
+        $this->signIn('second@example.test');
+        $this->postJson('/api/cash-flow/prepare', ['month' => '2026-08'])->assertOk();
+        $this->assertDatabaseCount('entries', 0);
+        $this->getJson('/api/cash-flow/summary?month=2026-08')->assertOk()->assertJsonPath('data.projected_balance', '0.00');
+    }
+
+    public function test_filters_combine_with_the_month_and_only_the_account_scopes_balances(): void
+    {
+        $this->signIn('first@example.test');
+        $wallet = $this->account('100.00');
+        $bank = $this->account('50.00');
+        $expense = $this->category('expense');
+        $other = $this->postJson('/api/categories', ['name' => 'Other', 'type' => 'expense'])->assertCreated()->json('data.id');
+        $this->entry('expenses', $wallet, $expense, '10.00', '2026-06-10');
+        $fields = ['description' => '50% Café_deal', 'amount' => '5.00', 'expected_date' => '2026-06-11', 'account_id' => $bank, 'category_id' => $other, 'submission_id' => (string) Str::uuid()];
+        $this->postJson('/api/expenses', $fields)->assertCreated();
+        $this->transfer($wallet, $bank, '20.00', '2026-06-12');
+        $base = '/api/cash-flow/movements?month=2026-06';
+        $unfiltered = $this->getJson('/api/cash-flow/summary?month=2026-06')->assertOk()->json('data');
+
+        $this->getJson($base)->assertJsonCount(3, 'data.items');
+        $this->getJson($base.'&account_id='.$wallet)->assertJsonCount(2, 'data.items');
+        $directions = array_column(array_filter($this->getJson($base.'&account_id='.$bank)->json('data.items'), fn ($i) => $i['kind'] === 'transfer'), 'direction');
+        $this->assertSame(['in'], array_values($directions));
+        $this->getJson($base.'&category_id='.$other)->assertJsonCount(1, 'data.items')->assertJsonPath('data.subtotals.expense', '5.00');
+        $this->getJson($base.'&type=transfer')->assertJsonCount(1, 'data.items');
+        $this->getJson($base.'&type=expense')->assertJsonCount(2, 'data.items');
+        $this->getJson($base.'&type=all')->assertJsonCount(3, 'data.items');
+        $this->getJson($base.'&search=cafe')->assertJsonCount(1, 'data.items');
+        $this->getJson($base.'&search='.urlencode('50%'))->assertJsonCount(1, 'data.items');
+        $this->getJson($base.'&search='.urlencode('%'))->assertJsonCount(1, 'data.items');
+        $this->getJson($base.'&search='.urlencode('_'))->assertJsonCount(1, 'data.items');
+        $this->getJson($base.'&search='.urlencode('0_C'))->assertJsonCount(0, 'data.items');
+        $this->getJson($base.'&search=Entr')->assertJsonCount(1, 'data.items');
+
+        $filtered = $this->getJson('/api/cash-flow/summary?month=2026-06&type=income&search=zzz&category_id='.$other)->assertOk()->json('data');
+        $this->assertSame($unfiltered, $filtered);
+        $wallet = $this->getJson('/api/cash-flow/summary?month=2026-06&account_id='.$wallet)->assertOk();
+        $wallet->assertJsonPath('data.accounts_created_opening_balance', '100.00')->assertJsonPath('data.projected_balance', '70.00')->assertJsonPath('data.current_balance', '80.00');
+        $this->getJson('/api/cash-flow/summary?month=2026-06&account_id='.$bank)->assertOk()->assertJsonPath('data.projected_balance', '65.00');
+    }
+
+    public function test_foreign_filters_are_rejected(): void
+    {
+        $this->signIn('first@example.test');
+        $account = $this->account('0.00');
+        $category = $this->category('expense');
+        $this->app['auth']->forgetGuards();
+        $this->signIn('second@example.test');
+        $this->getJson('/api/cash-flow/movements?account_id='.$account)->assertUnprocessable()->assertJsonValidationErrors('account_id');
+        $this->getJson('/api/cash-flow/summary?account_id='.$account)->assertUnprocessable();
+        $this->getJson('/api/cash-flow/movements?category_id='.$category)->assertUnprocessable()->assertJsonValidationErrors('category_id');
+        $this->getJson('/api/cash-flow/movements?type=bad')->assertUnprocessable();
+    }
+
     private function signIn(string $email, bool $verified = true): void
     {
         $user = User::firstOrCreate(['email' => $email], ['password' => Hash::make('browser-password')]);
