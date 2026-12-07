@@ -73,6 +73,43 @@ final class EntryMovements
         return array_map(fn ($value): string => (string) BigDecimal::of((string) $value)->toScale(2), (array) $row);
     }
 
+    /**
+     * Completed income and expense sums per calendar month of their actual date, in one grouped read.
+     *
+     * @return array<string, array{income: string, expense: string}> keyed by Y-m
+     */
+    public function completedByMonth(int|string $userId, string $from, string $to): array
+    {
+        $rows = Entry::forOwner($userId)->toBase()
+            ->whereNotNull('actual_date')->whereBetween('actual_date', [$from, $to])
+            ->selectRaw("DATE_FORMAT(actual_date, '%Y-%m') AS month, type, SUM(amount) AS total")
+            ->groupBy('month', 'type')->get();
+
+        $months = [];
+        foreach ($rows as $row) {
+            $months[$row->month][$row->type] = (string) BigDecimal::of((string) $row->total)->toScale(2);
+        }
+
+        return $months;
+    }
+
+    /**
+     * Completed expense totals per category of the inclusive period, largest first.
+     *
+     * @return list<array{category_id: int, name: string, total: string}>
+     */
+    public function completedExpensesByCategory(int|string $userId, string $from, string $to): array
+    {
+        return Entry::query()->where('entries.user_id', $userId)->toBase()
+            ->join('categories', 'categories.id', '=', 'entries.category_id')
+            ->where('entries.type', 'expense')->whereNotNull('entries.actual_date')->whereBetween('entries.actual_date', [$from, $to])
+            ->selectRaw('categories.id AS category_id, categories.name AS name, SUM(entries.amount) AS total')
+            ->groupBy('categories.id', 'categories.name')
+            ->orderByRaw('SUM(entries.amount) DESC')->orderBy('categories.name')->orderBy('categories.id')->get()
+            ->map(fn ($row): array => ['category_id' => (int) $row->category_id, 'name' => $row->name, 'total' => (string) BigDecimal::of((string) $row->total)->toScale(2)])
+            ->all();
+    }
+
     public function categoryVisibleTo(int|string $userId, int $categoryId): bool
     {
         return Category::visibleTo($userId)->whereKey($categoryId)->exists();
