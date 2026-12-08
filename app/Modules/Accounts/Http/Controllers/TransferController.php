@@ -8,6 +8,7 @@ use App\Modules\Accounts\Models\Transfer;
 use App\Modules\Accounts\PublicApi\MovementAccounts;
 use App\Support\BalanceConfirmation;
 use App\Support\BusinessDate;
+use App\Support\Submissions;
 use Brick\Math\BigDecimal;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -40,7 +41,7 @@ final class TransferController
 
     public function store(SaveTransferRequest $request): JsonResponse|Response
     {
-        return $this->change($request, null, $request->safe()->only(['source_account_id', 'destination_account_id', 'amount', 'operation_date']), $request->validated('confirmed_balances', []));
+        return $this->change($request, null, $request->safe()->only(['source_account_id', 'destination_account_id', 'amount', 'operation_date']), $request->validated('confirmed_balances', []), $request->validated('submission_id'));
     }
 
     public function update(SaveTransferRequest $request, string $transfer): JsonResponse|Response
@@ -58,11 +59,24 @@ final class TransferController
         return $this->change($request, $transfer, null, $fields['confirmed_balances'] ?? []);
     }
 
-    private function change(Request $request, ?string $id, ?array $fields, array $confirmed): JsonResponse|Response
+    private function change(Request $request, ?string $id, ?array $fields, array $confirmed, ?string $submission = null): JsonResponse|Response
     {
         $userId = $request->user()->getAuthIdentifier();
+        if ($submission !== null) {
+            // Normalize the fingerprinted details so equal retries match however the client encoded them.
+            $fields['source_account_id'] = (int) $fields['source_account_id'];
+            $fields['destination_account_id'] = (int) $fields['destination_account_id'];
+            ksort($fields);
+        }
 
-        return DB::transaction(function () use ($userId, $id, $fields, $confirmed): JsonResponse|Response {
+        return DB::transaction(function () use ($userId, $id, $fields, $confirmed, $submission): JsonResponse|Response {
+            if ($submission !== null) {
+                $previous = Submissions::claim($userId, $submission, 'transfer', $fields, fn (int $transferId) => Transfer::forOwner($userId)->find($transferId));
+                if ($previous !== null) {
+                    return response()->json(['data' => $this->data($previous)]);
+                }
+            }
+
             $record = $id === null ? new Transfer : Transfer::forOwner($userId)->lockForUpdate()->findOrFail($id);
             $replacement = $fields === null ? null : new Transfer($fields);
             $this->checkBalances($userId, $id === null ? null : $record, $replacement, $confirmed);
@@ -75,6 +89,9 @@ final class TransferController
 
             $record->user_id = $userId;
             $record->fill($fields)->save();
+            if ($submission !== null) {
+                Submissions::complete($userId, $submission, $record->id);
+            }
 
             return response()->json(['data' => $this->data($record)], $id === null ? 201 : 200);
         }, 3);

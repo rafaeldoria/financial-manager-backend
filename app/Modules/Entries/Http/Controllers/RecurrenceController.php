@@ -8,6 +8,7 @@ use App\Modules\Entries\PublicApi\Entries;
 use App\Modules\Entries\PublicApi\EntryAccounts;
 use App\Modules\Entries\Schedules\Recurrences;
 use App\Support\BusinessDate;
+use App\Support\Submissions;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -43,18 +44,25 @@ final class RecurrenceController
     {
         $userId = $request->user()->getAuthIdentifier();
         $fields = $request->replacement();
-        $series = DB::transaction(function () use ($userId, $fields): RecurringSeries {
+        $submission = $request->validated('submission_id');
+        [$series, $replay] = DB::transaction(function () use ($userId, $fields, $submission): array {
+            $previous = Submissions::claim($userId, $submission, 'recurrence', $fields, fn (int $id) => RecurringSeries::forOwner($userId)->find($id));
+            if ($previous !== null) {
+                return [$previous, true];
+            }
+
             $this->accounts->lockActive($userId, [$fields['account_id']]);
             $this->entries->lockCategory($userId, $fields['type'], $fields['category_id']);
             $series = new RecurringSeries($fields);
             $series->user_id = $userId;
             $series->next_date = $fields['start_date'];
             $series->save();
+            Submissions::complete($userId, $submission, $series->id);
 
-            return $series->refresh();
+            return [$series->refresh(), false];
         }, 3);
 
-        return response()->json(['data' => $this->data($series)], 201);
+        return response()->json(['data' => $this->data($series)], $replay ? 200 : 201);
     }
 
     public function occurrences(Request $request, string $series): JsonResponse

@@ -6,6 +6,7 @@ use App\Modules\Entries\Http\Requests\SaveEntryRequest;
 use App\Modules\Entries\PublicApi\Entries;
 use App\Modules\Entries\PublicApi\EntryAccounts;
 use App\Support\BalanceConfirmation;
+use App\Support\Submissions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -68,12 +69,12 @@ final class EntryController
         ];
         // Use a fixed field order so the fingerprint is stable across request encodings.
         ksort($fields);
-        $submission = $type === 'expense' && $id === null ? strtolower($request->validated('submission_id')) : null;
+        $submission = $id === null ? $request->validated('submission_id') : null;
         $confirmed = $request->confirmedBalances($fields['account_id']);
 
         return DB::transaction(function () use ($userId, $type, $fields, $id, $submission, $confirmed): JsonResponse {
             if ($submission !== null) {
-                $previous = $this->entries->claimExpenseSubmission($userId, $submission, $fields);
+                $previous = Submissions::claim($userId, $submission, $type, $fields, fn (int $entryId) => $this->entries->findOrNull($userId, $type, $entryId));
                 if ($previous !== null) {
                     return $this->respond($previous);
                 }
@@ -86,7 +87,7 @@ final class EntryController
 
             $item = $this->entries->save($userId, $type, $fields, $id);
             if ($submission !== null) {
-                $this->entries->completeExpenseSubmission($userId, $submission, $item['id']);
+                Submissions::complete($userId, $submission, $item['id']);
             }
 
             return $this->respond($item, $id === null ? 201 : 200);
