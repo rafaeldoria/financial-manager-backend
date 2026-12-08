@@ -46,7 +46,7 @@ The SPA gets `GET /sanctum/csrf-cookie` from its origin to initialize the sessio
 
 | Status | Behavior |
 | --- | --- |
-| `201 Created` | Empty response. The account is created with an unverified email and the visitor remains signed out. |
+| `201 Created` | Empty response. The account is created with an unverified email, Laravel sends the verification email, and the visitor remains signed out. A failure to send does not undo the account; it is logged by user id and exception class only. |
 | `422 Unprocessable Content` | Laravel's JSON validation response contains `message` and an `errors` object with message arrays keyed by field. Email uniqueness is case-insensitive. |
 | `419` | Laravel rejected the request for missing or invalid CSRF protection. |
 | `429` | The client IP exceeded five registration attempts per minute. Wait according to `Retry-After`. |
@@ -59,15 +59,46 @@ Use the same CSRF cookie and JSON headers as registration. Send `POST /api/login
 
 | Status | Behavior |
 | --- | --- |
-| `204 No Content` | Login succeeded and Laravel regenerated the session. Accounts with an unverified email can sign in during this increment. |
+| `204 No Content` | Login succeeded and Laravel regenerated the session. Accounts with an unverified email can sign in, but only to verify the address. |
 | `401 Unauthorized` | Both unknown emails and incorrect passwords return the same generic credential error. An authenticated session is required for `GET /api/user`, which otherwise returns 401. |
 | `419` | Laravel could validate neither the browser's same-origin fetch metadata nor a CSRF token from the session. |
 | `422 Unprocessable Content` | The login body failed field validation. |
 | `429 Too Many Requests` | After five credential failures from the same IP within a minute, further attempts are blocked until the cooldown expires. The response includes `Retry-After`. |
 
-`GET /api/user` returns `200 OK` with an object containing the current user's `email`.
+`GET /api/user` returns `200 OK` with the current user's `email` and `email_verified` (boolean).
 
 The limiter uses Laravel's resolved client IP. Requests through the local Vite proxy share its IP and quota.
+
+## Logout
+
+`POST /api/logout` with the same CSRF cookie and headers ends the session: Laravel logs the user out of the `web` guard, invalidates the session, and regenerates the CSRF token. It answers `204 No Content` even when no session exists, and `419` without valid CSRF protection. The former session cookie no longer resolves a user.
+
+## Email
+
+Laravel's native mail transport sends the verification and password reset emails. They are sent synchronously; there are no queues or workers.
+
+| Variable | Purpose |
+| --- | --- |
+| `APP_URL` | Public origin of the SPA. Verification and reset links start with it (`http://localhost:5173` in Compose, which derives it from `FRONTEND_PORT`). |
+| `MAIL_MAILER` | `log` (default) writes each message to the application log, which Compose shows with `docker compose --project-directory docker logs backend`. `resend` sends through Resend. |
+| `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME` | Sender. With `resend`, the address must belong to a domain verified in Resend, or be `onboarding@resend.dev`, which delivers only to the Resend account's own address. |
+| `RESEND_API_KEY` | Resend API key. Required only with `MAIL_MAILER=resend`. Keep it in the untracked `.env`. |
+
+After changing `.env` in Compose, run `docker compose --project-directory docker restart backend`. Automated tests use `Notification::fake()` and never contact Resend.
+
+## Email verification
+
+The verification email links to `GET /api/email/verify/{id}/{hash}?expires=…&signature=…`, a relative signed URL valid for 60 minutes and joined to `APP_URL`. The endpoint needs no session. It always redirects to the SPA: `/verify-email?status=verified` when the link is valid, including a link already used, and `/verify-email?status=invalid` when the signature, expiry, user, or hash does not match. It is limited to ten requests per minute per IP.
+
+`POST /api/email/verification-notification` requires a session. It sends a new link to the signed-in user and answers `204`, also without sending when the address is already verified. It answers `503` when the email cannot be sent and `429` with `Retry-After` after six requests per minute for the user.
+
+Every financial endpoint keeps the `verified` middleware: unverified users receive `403`. Production routing must send `/api/*` to Laravel and every other path, including `/verify-email` and `/reset-password/*`, to the SPA.
+
+## Password recovery
+
+`POST /api/forgot-password` with `email` always answers `200` with the same message, whether the address is unknown, unverified, throttled by Laravel's broker (one link per minute per user), or verified. Only a verified address receives the link, which is `APP_URL/reset-password/{token}?email=…`. A failure to send is logged by exception class only. The route is limited to five requests per minute per IP (`429` with `Retry-After`).
+
+`POST /api/reset-password` with `token`, `email`, and `password` follows the registration password policy. Success answers `204` and the token cannot be used again. A wrong, expired (60 minutes), or used token and an unknown or unverified address all answer the same `422` error on `email`. The route is limited to five requests per minute per IP. Run `php artisan migrate` to create the `password_reset_tokens` table.
 
 ## Financial accounts
 
@@ -166,6 +197,7 @@ None of these is applied by the local `.env.example`. Set them in the production
 | `APP_ENV=production`, `APP_DEBUG=false`, a generated `APP_KEY` | No debug pages and a unique encryption key. |
 | `SESSION_SECURE_COOKIE` (defaults to `true` when `APP_ENV=production`), `SESSION_DRIVER` shared by all instances (`database` or `redis`) | The session cookie is HTTPS-only and survives more than one instance. |
 | `TRUSTED_PROXIES` (addresses or `*`) when a proxy or load balancer terminates TLS | Without it the client IP behind the proxy is wrong, so login and API rate limits count every user together, and HTTPS is not detected. |
+| `APP_URL` (the public HTTPS origin), `MAIL_MAILER=resend`, `MAIL_FROM_ADDRESS`, `RESEND_API_KEY` | Emailed links point to the real origin and the messages are delivered. See [Email](#email). |
 | `LOG_LEVEL` above `debug`, and a log destination with limited access | Logs hold user identifiers; database errors are logged by code only. |
 
 The concurrency tests need the `pcntl` and `posix` PHP extensions, which the Docker image and the CI job provide.
@@ -174,9 +206,11 @@ The migrations were reorganized before any release. A local database created fro
 
 ## Pending before production
 
-- Deferred product features: email verification, logout, password recovery, and the profile with the user time zone (FR-004).
+- Deferred product features: the profile with the user time zone (FR-004) and password change (FR-005).
 - Production configuration from the table above, and a first CI run of the concurrency tests on GitHub Actions.
-- Email enumeration: registering an existing email answers `422`. Revisit with the verification flow.
+- Email enumeration: registering an existing email answers `422`. Revisit with the profile work.
+- A password reset does not end the user's other sessions (sessions use the `file` driver). Revisit with the password change (FR-005) and the shared session driver.
+- An account whose email was never verified cannot recover its password, because recovery only goes to verified addresses (FR-003). The user can sign in and resend the verification email.
 - Pruning `submissions` if its growth ever matters.
 
 ## Frontend follow-up

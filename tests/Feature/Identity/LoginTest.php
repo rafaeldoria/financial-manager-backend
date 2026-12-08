@@ -34,14 +34,14 @@ final class LoginTest extends TestCase
         $firstLogin = $this->postJson('/api/login', $this->credentials())->assertNoContent();
         $this->assertNotSame($firstGuest->getCookie(config('session.cookie'))->getValue(), $firstLogin->getCookie(config('session.cookie'))->getValue());
         $this->assertGuestSession($firstGuest);
-        $this->readCurrentUser($firstLogin)->assertOk()->assertExactJson(['email' => self::EMAIL]);
+        $this->readCurrentUser($firstLogin)->assertOk()->assertExactJson(['email' => self::EMAIL, 'email_verified' => false]);
 
         $secondGuest = $this->startBrowserSession();
         $this->assertGuestSession($secondGuest);
         $secondLogin = $this->postJson('/api/login', $this->credentials(self::SECOND_EMAIL, self::SECOND_PASSWORD))->assertNoContent();
 
-        $this->readCurrentUser($secondLogin)->assertOk()->assertExactJson(['email' => self::SECOND_EMAIL]);
-        $this->readCurrentUser($firstLogin)->assertOk()->assertExactJson(['email' => self::EMAIL]);
+        $this->readCurrentUser($secondLogin)->assertOk()->assertExactJson(['email' => self::SECOND_EMAIL, 'email_verified' => false]);
+        $this->readCurrentUser($firstLogin)->assertOk()->assertExactJson(['email' => self::EMAIL, 'email_verified' => false]);
     }
 
     public function test_unknown_email_wrong_password_and_password_from_another_account_share_a_generic_error(): void
@@ -77,7 +77,7 @@ final class LoginTest extends TestCase
 
         $this->travel(61)->seconds();
         $login = $this->postJson('/api/login', $this->credentials())->assertNoContent();
-        $this->readCurrentUser($login)->assertOk()->assertExactJson(['email' => self::EMAIL]);
+        $this->readCurrentUser($login)->assertOk()->assertExactJson(['email' => self::EMAIL, 'email_verified' => false]);
     }
 
     public function test_failures_against_one_account_do_not_block_another_account(): void
