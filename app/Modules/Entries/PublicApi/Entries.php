@@ -7,7 +7,6 @@ use App\Modules\Entries\Models\Entry;
 use App\Support\BusinessDate;
 use Brick\Math\BigDecimal;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 final class Entries
@@ -26,6 +25,13 @@ final class Entries
     public function find(int|string $userId, string $type, string $id): array
     {
         return $this->entryData($this->owned($userId, $type)->findOrFail($id));
+    }
+
+    public function findOrNull(int|string $userId, string $type, int $id): ?array
+    {
+        $entry = $this->owned($userId, $type)->find($id);
+
+        return $entry === null ? null : $this->entryData($entry);
     }
 
     public function lock(int|string $userId, string $type, string $id): array
@@ -61,35 +67,6 @@ final class Entries
     public function delete(int|string $userId, string $type, string $id): void
     {
         $this->owned($userId, $type)->whereKey($id)->delete();
-    }
-
-    public function claimExpenseSubmission(int|string $userId, string $key, array $fields): ?array
-    {
-        $fingerprint = hash('sha256', json_encode($fields, JSON_THROW_ON_ERROR));
-
-        // The unique key serializes retries before they can create another entry.
-        DB::table('expense_submissions')->upsert([
-            'user_id' => $userId,
-            'submission_id' => $key,
-            'fingerprint' => $fingerprint,
-        ], ['user_id', 'submission_id'], ['submission_id']);
-        $submission = DB::table('expense_submissions')
-            ->where(['user_id' => $userId, 'submission_id' => $key])
-            ->lockForUpdate()->first();
-        if ($submission->fingerprint !== $fingerprint) {
-            throw ValidationException::withMessages(['submission_id' => 'This submission was already used for different details. Check your expense history before creating a new expense.']);
-        }
-
-        if ($submission->entry_id === null && $submission->completed) {
-            throw ValidationException::withMessages(['submission_id' => 'The expense from this submission was deleted.']);
-        }
-
-        return $submission->entry_id === null ? null : $this->find($userId, 'expense', (string) $submission->entry_id);
-    }
-
-    public function completeExpenseSubmission(int|string $userId, string $key, int $entryId): void
-    {
-        DB::table('expense_submissions')->where(['user_id' => $userId, 'submission_id' => $key])->update(['entry_id' => $entryId, 'completed' => true]);
     }
 
     /**

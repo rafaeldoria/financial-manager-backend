@@ -59,7 +59,7 @@ final class ConcurrentWritesTest extends TestCase
         $this->assertSame([200, 201], $this->statuses($results));
         $this->assertSame($results[0]['json']['data']['id'], $results[1]['json']['data']['id']);
         $this->assertDatabaseCount('entries', 1);
-        $this->assertDatabaseCount('expense_submissions', 1);
+        $this->assertDatabaseCount('submissions', 1);
     }
 
     public function test_two_simultaneous_transfers_cannot_overdraw_the_source_account(): void

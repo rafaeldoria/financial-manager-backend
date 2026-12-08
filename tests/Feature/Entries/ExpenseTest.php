@@ -56,7 +56,7 @@ final class ExpenseTest extends TestCase
         $this->postJson('/api/expenses', $paid)->assertUnprocessable()->assertJsonPath('code', 'negative_balance')
             ->assertJsonPath('resulting_balance', '-0.01');
         $this->assertDatabaseCount('entries', 0);
-        $this->assertDatabaseCount('expense_submissions', 0);
+        $this->assertDatabaseCount('submissions', 0);
 
         $this->patchJson('/api/accounts/'.$account, ['opening_balance' => '0.09'])->assertOk();
         $this->postJson('/api/expenses', [...$paid, 'confirmed_balance' => '-0.01'])->assertUnprocessable()
@@ -131,7 +131,7 @@ final class ExpenseTest extends TestCase
                 ->assertUnprocessable()->assertJsonValidationErrors($field);
         }
         $this->assertDatabaseCount('entries', 2);
-        $this->assertDatabaseCount('expense_submissions', 2);
+        $this->assertDatabaseCount('submissions', 2);
         $this->assertBalance($ownAccount, '1.00');
 
         $this->signIn('first@example.test');

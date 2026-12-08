@@ -28,7 +28,7 @@ final class RecurrenceRequest extends FormRequest
         ];
 
         if ($creating) {
-            return [...$fields, 'user_id' => ['missing']];
+            return [...$fields, 'submission_id' => ['required', 'uuid'], 'user_id' => ['missing']];
         }
 
         $rules = [
@@ -45,7 +45,7 @@ final class RecurrenceRequest extends FormRequest
 
     public function replacement(): ?array
     {
-        $fields = $this->safe()->except(['action', 'token']);
+        $fields = $this->safe()->except(['action', 'token', 'submission_id']);
         if ($this->route('series') !== null) {
             $fields = $fields['replacement'] ?? null;
         }
