@@ -48,6 +48,8 @@ final class Installments
                 'description' => $fields['description'],
                 'amount' => $amount,
                 'expected_date' => $first->addMonthsNoOverflow($index)->toDateString(),
+                'is_credit_card' => $fields['is_credit_card'],
+                'purchase_date' => $fields['purchase_date'],
             ], null);
             DB::table('installment_items')->insert([
                 'plan_id' => $plan->getKey(), 'sequence' => $index + 1, 'entry_id' => $entry['id'],
@@ -103,6 +105,8 @@ final class Installments
                     'description' => $replacement['description'],
                     'amount' => $entry->amount,
                     'expected_date' => $entry->expected_date,
+                    'is_credit_card' => $entry->is_credit_card,
+                    'purchase_date' => $entry->purchase_date,
                 ], (string) $entry->getKey());
             }
         }

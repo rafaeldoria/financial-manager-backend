@@ -22,6 +22,8 @@ final class InstallmentRequest extends FormRequest
                 'total_amount' => ['bail', 'required', 'string', 'regex:/\A(?:0|[1-9][0-9]{0,12})\.[0-9]{2}\z/', 'not_in:0.00'],
                 'installment_count' => ['required', 'integer', 'between:1,120'],
                 'first_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:1000-01-01', 'before_or_equal:8990-01-01'],
+                'is_credit_card' => ['sometimes', 'boolean'],
+                'purchase_date' => ['nullable', 'required_if_accepted:is_credit_card', 'date_format:Y-m-d', 'after_or_equal:1000-01-01'],
                 'submission_id' => ['required', 'uuid'],
             ];
         }
@@ -56,7 +58,10 @@ final class InstallmentRequest extends FormRequest
         if ($this->route('plan') === null) {
             $fields = $this->safe()->only(['description', 'account_id', 'category_id', 'total_amount', 'installment_count', 'first_date']);
 
-            return [...$fields, 'account_id' => (int) $fields['account_id'], 'category_id' => (int) $fields['category_id'], 'installment_count' => (int) $fields['installment_count']];
+            $card = $this->boolean('is_credit_card');
+
+            return [...$fields, 'account_id' => (int) $fields['account_id'], 'category_id' => (int) $fields['category_id'], 'installment_count' => (int) $fields['installment_count'],
+                'is_credit_card' => $card, 'purchase_date' => $this->validated('purchase_date')];
         }
 
         $replacement = $this->safe()->input('replacement');

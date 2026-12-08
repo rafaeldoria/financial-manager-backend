@@ -112,4 +112,40 @@ final class ConcurrentWritesTest extends TestCase
         $this->assertDatabaseCount('entries', 6);
         $this->assertDatabaseCount('recurring_occurrences', 6);
     }
+
+    public function test_simultaneous_bulk_payments_pay_each_expense_once(): void
+    {
+        $account = $this->account('100.00');
+        $category = $this->category('expense');
+        $ids = [];
+        foreach (['10.00', '5.00'] as $amount) {
+            $ids[] = $this->postJson('/api/expenses', [
+                'submission_id' => (string) Str::uuid(), 'description' => 'Card', 'amount' => $amount, 'expected_date' => '2026-12-10',
+                'account_id' => $account, 'category_id' => $category, 'is_credit_card' => true, 'purchase_date' => '2026-12-01',
+            ])->assertCreated()->json('data.id');
+        }
+        $payment = fn (string $submission) => fn () => $this->postJson('/api/cash-flow/bulk-payment', [
+            'submission_id' => $submission, 'account_id' => $account, 'month' => '2026-12', 'expected_date' => '2026-12-10',
+            'actual_date' => '2026-12-08', 'expense_ids' => $ids, 'count' => 2, 'total' => '15.00',
+        ]);
+        $same = (string) Str::uuid();
+
+        $retried = $this->concurrently([$payment($same), $payment($same)], self::LOCK_ACCOUNT, [$account]);
+        $this->assertSame([200, 200], $this->statuses($retried));
+        $this->assertBalance($account, '85.00');
+
+        $other = $this->account('100.00');
+        $second = $this->postJson('/api/expenses', [
+            'submission_id' => (string) Str::uuid(), 'description' => 'Card', 'amount' => '1.00', 'expected_date' => '2026-12-10',
+            'account_id' => $other, 'category_id' => $category, 'is_credit_card' => true, 'purchase_date' => '2026-12-01',
+        ])->assertCreated()->json('data.id');
+        $race = fn (string $submission) => fn () => $this->postJson('/api/cash-flow/bulk-payment', [
+            'submission_id' => $submission, 'account_id' => $other, 'month' => '2026-12', 'expected_date' => '2026-12-10',
+            'actual_date' => '2026-12-08', 'expense_ids' => [$second], 'count' => 1, 'total' => '1.00',
+        ]);
+
+        $results = $this->concurrently([$race((string) Str::uuid()), $race((string) Str::uuid())], self::LOCK_ACCOUNT, [$other]);
+        $this->assertSame([200, 422], $this->statuses($results));
+        $this->assertBalance($other, '99.00');
+    }
 }
