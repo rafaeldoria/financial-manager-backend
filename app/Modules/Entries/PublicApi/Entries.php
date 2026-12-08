@@ -7,6 +7,7 @@ use App\Modules\Entries\Models\Entry;
 use App\Support\BusinessDate;
 use Brick\Math\BigDecimal;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Validation\ValidationException;
 
 final class Entries
@@ -64,6 +65,41 @@ final class Entries
         return $this->entryData($entry);
     }
 
+    /**
+     * The pending credit-card expenses of one account that are expected inside the inclusive period.
+     *
+     * @param  array{category_id?: int, search?: string}  $filters
+     * @return Collection<int, Entry>
+     */
+    public function pendingCardExpenses(int|string $userId, int $accountId, string $from, string $to, array $filters, bool $lock): Collection
+    {
+        $query = $this->owned($userId, 'expense')->where('is_credit_card', true)->whereNull('actual_date')
+            ->where('account_id', $accountId)->whereBetween('expected_date', [$from, $to])
+            ->orderBy('expected_date')->orderBy('id');
+        if (isset($filters['category_id'])) {
+            $query->where('category_id', $filters['category_id']);
+        }
+        if (isset($filters['search'])) {
+            $query->where('description', 'like', '%'.addcslashes($filters['search'], '\\%_').'%');
+        }
+
+        return ($lock ? $query->lockForUpdate() : $query)->get();
+    }
+
+    /** Marks the user's pending expenses as paid on the date. Lock them and check their state first. */
+    public function settle(int|string $userId, array $ids, string $actualDate): void
+    {
+        $this->owned($userId, 'expense')->whereKey($ids)->whereNull('actual_date')->update(['actual_date' => $actualDate]);
+    }
+
+    /** @return list<array<string, mixed>> The user's expenses with these ids, or an empty list unless every one exists. */
+    public function expensesByIds(int|string $userId, array $ids): array
+    {
+        $items = $this->owned($userId, 'expense')->whereKey($ids)->orderBy('id')->get();
+
+        return $items->count() === count($ids) ? $items->map($this->entryData(...))->all() : [];
+    }
+
     public function delete(int|string $userId, string $type, string $id): void
     {
         $this->owned($userId, $type)->whereKey($id)->delete();
@@ -107,6 +143,8 @@ final class Entries
             'description' => $entry->description,
             'expected_date' => $entry->expected_date,
             'actual_date' => $entry->actual_date,
+            'is_credit_card' => (bool) $entry->is_credit_card,
+            'purchase_date' => $entry->purchase_date,
             'status' => $pending ? 'pending' : ($entry->type === 'income' ? 'received' : 'paid'),
             'due' => $pending ? match ($entry->expected_date <=> $today) {
                 -1 => 'overdue',

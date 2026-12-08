@@ -28,8 +28,9 @@ final class CashFlowController
         $labels = $this->accounts->labels($userId);
         $type = $filters['type'] ?? null;
         $entryFilters = [...$filters, 'type' => in_array($type, ['income', 'expense'], true) ? $type : null];
-        $rows = $type === 'transfer' ? [] : $this->entries->inPeriod($userId, $from, $to, array_filter($entryFilters, fn ($value) => $value !== null));
-        if (($type === null || $type === 'transfer') && ! isset($filters['category_id']) && ! isset($filters['search'])) {
+        $cardOnly = isset($filters['credit_card']);
+        $rows = $type === 'transfer' || ($cardOnly && $type === 'income') ? [] : $this->entries->inPeriod($userId, $from, $to, array_filter($entryFilters, fn ($value) => $value !== null));
+        if (! $cardOnly && ($type === null || $type === 'transfer') && ! isset($filters['category_id']) && ! isset($filters['search'])) {
             $rows = [...$rows, ...$this->accounts->transfersInPeriod($userId, $from, $to, $account)];
         }
         usort($rows, fn (array $a, array $b): int => [$a['date'], $a['kind'], $a['id']] <=> [$b['date'], $b['kind'], $b['id']]);
@@ -62,6 +63,21 @@ final class CashFlowController
         return response()->json(['data' => ['month' => $month, ...$this->summary->forPeriod($userId, $from, $to, $today, $account)]]);
     }
 
+    public function bulkPayment(Request $request): JsonResponse
+    {
+        $userId = $request->user()->getAuthIdentifier();
+        [, $from, $to] = $this->period($request);
+        $filters = $this->filters($request, $userId);
+        if (! isset($filters['account_id'])) {
+            throw ValidationException::withMessages(['account_id' => 'Choose an account.']);
+        }
+
+        return response()->json(['data' => [
+            'today' => BusinessDate::today(),
+            'groups' => $this->entries->bulkPaymentGroups($userId, $filters['account_id'], $from, $to, array_intersect_key($filters, ['category_id' => 1, 'search' => 1])),
+        ]], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
     /** @return array{string, string, string} */
     private function period(Request $request): array
     {
@@ -72,7 +88,7 @@ final class CashFlowController
         return [$month, $start->toDateString(), $start->endOfMonth()->toDateString()];
     }
 
-    /** @return array{account_id?: int, category_id?: int, type?: string, search?: string} */
+    /** @return array{account_id?: int, category_id?: int, type?: string, search?: string, credit_card?: bool} */
     private function filters(Request $request, int|string $userId): array
     {
         $fields = $request->validate([
@@ -80,7 +96,13 @@ final class CashFlowController
             'category_id' => ['sometimes', 'integer', 'min:1'],
             'type' => ['sometimes', 'in:all,income,expense,transfer'],
             'search' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'credit_card' => ['sometimes', 'boolean'],
         ]);
+        if (! $request->boolean('credit_card')) {
+            unset($fields['credit_card']);
+        } else {
+            $fields['credit_card'] = true;
+        }
         if (isset($fields['account_id']) && ! $this->accounts->owns($userId, $fields['account_id'])) {
             throw ValidationException::withMessages(['account_id' => 'Choose one of your accounts.']);
         }

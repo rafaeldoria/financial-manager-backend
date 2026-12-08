@@ -67,6 +67,10 @@ final class EntryController
             ...$request->safe()->only(['amount', 'description', 'expected_date']),
             'actual_date' => $request->validated('actual_date'),
         ];
+        if ($type === 'expense' && ($request->has('is_credit_card') || $request->has('purchase_date'))) {
+            $fields['is_credit_card'] = $request->boolean('is_credit_card');
+            $fields['purchase_date'] = $request->validated('purchase_date');
+        }
         // Use a fixed field order so the fingerprint is stable across request encodings.
         ksort($fields);
         $submission = $id === null ? $request->validated('submission_id') : null;

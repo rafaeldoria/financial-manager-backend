@@ -24,6 +24,8 @@ final class SaveEntryRequest extends FormRequest
             'expected_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:1000-01-01'],
             'status' => [Rule::requiredIf($this->isMethod('PATCH')), Rule::in(['pending', $settled])],
             'actual_date' => ['exclude_unless:status,'.$settled, 'required', 'date_format:Y-m-d', 'after_or_equal:1000-01-01', 'before_or_equal:'.$today],
+            'is_credit_card' => $expense ? ['sometimes', 'boolean'] : ['missing'],
+            'purchase_date' => $expense ? ['nullable', 'required_if_accepted:is_credit_card', 'date_format:Y-m-d', 'after_or_equal:1000-01-01'] : ['missing'],
             'submission_id' => $this->isMethod('POST') ? ['required', 'uuid'] : ['missing'],
             'confirmed_balance' => ['sometimes', 'string', 'regex:'.BalanceConfirmation::AMOUNT],
             ...BalanceConfirmation::RULES,

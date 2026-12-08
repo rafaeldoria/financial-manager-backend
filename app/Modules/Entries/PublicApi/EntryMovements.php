@@ -13,7 +13,7 @@ final class EntryMovements
     /**
      * Entries dated inside the inclusive period: pending ones by expected date, completed ones by actual date.
      *
-     * @param  array{account_id?: int, category_id?: int, type?: string, search?: string}  $filters
+     * @param  array{account_id?: int, category_id?: int, type?: string, search?: string, credit_card?: bool}  $filters
      * @return list<array<string, mixed>>
      */
     public function inPeriod(int|string $userId, string $from, string $to, array $filters = []): array
@@ -27,6 +27,9 @@ final class EntryMovements
         }
         if (isset($filters['type'])) {
             $query->where('entries.type', $filters['type']);
+        }
+        if (! empty($filters['credit_card'])) {
+            $query->where('entries.type', 'expense')->where('entries.is_credit_card', true);
         }
         if (isset($filters['search'])) {
             $query->where('entries.description', 'like', '%'.addcslashes($filters['search'], '\\%_').'%');
@@ -44,6 +47,27 @@ final class EntryMovements
                 'date' => $entry->actual_date ?? $entry->expected_date,
             ])
             ->all();
+    }
+
+    /**
+     * Pending credit-card expenses of one account expected in the period, grouped by expected date.
+     *
+     * @param  array{category_id?: int, search?: string}  $filters
+     * @return list<array{expected_date: string, count: int, total: string, expense_ids: list<int>}>
+     */
+    public function bulkPaymentGroups(int|string $userId, int $accountId, string $from, string $to, array $filters): array
+    {
+        $groups = [];
+        foreach ($this->entries->pendingCardExpenses($userId, $accountId, $from, $to, $filters, false) as $entry) {
+            $date = $entry->expected_date;
+            $group = $groups[$date] ?? ['expected_date' => $date, 'count' => 0, 'total' => BigDecimal::zero(), 'expense_ids' => []];
+            $group['count']++;
+            $group['total'] = $group['total']->plus($entry->amount);
+            $group['expense_ids'][] = $entry->getKey();
+            $groups[$date] = $group;
+        }
+
+        return array_values(array_map(fn (array $group): array => [...$group, 'total' => (string) $group['total']->toScale(2)], $groups));
     }
 
     /**

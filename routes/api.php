@@ -4,6 +4,7 @@ use App\Http\Middleware\AcceptJson;
 use App\Http\Middleware\RequireSessionContext;
 use App\Modules\Accounts\Http\Controllers\AccountController;
 use App\Modules\Accounts\Http\Controllers\TransferController;
+use App\Modules\Entries\Http\Controllers\BulkPaymentController;
 use App\Modules\Entries\Http\Controllers\CategoryController;
 use App\Modules\Entries\Http\Controllers\EntryController;
 use App\Modules\Entries\Http\Controllers\InstallmentController;
@@ -69,6 +70,8 @@ Route::middleware([AcceptJson::class, 'auth:sanctum', 'verified', RequireSession
     Route::post('/cash-flow/prepare', PrepareCashFlowController::class);
     Route::get('/cash-flow/movements', [CashFlowController::class, 'movements']);
     Route::get('/cash-flow/summary', [CashFlowController::class, 'summary']);
+    Route::get('/cash-flow/bulk-payment', [CashFlowController::class, 'bulkPayment']);
+    Route::post('/cash-flow/bulk-payment', BulkPaymentController::class);
 
     Route::get('/dashboard/summary', [DashboardController::class, 'summary']);
     Route::get('/dashboard/comparison', [DashboardController::class, 'comparison']);

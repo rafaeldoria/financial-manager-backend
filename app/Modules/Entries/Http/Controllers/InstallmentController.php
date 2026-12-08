@@ -146,7 +146,9 @@ final class InstallmentController
             && $plan->category_id === $fields['category_id']
             && $plan->total_amount === $fields['total_amount']
             && $plan->installment_count === $fields['installment_count']
-            && $plan->first_date === $fields['first_date'];
+            && $plan->first_date === $fields['first_date']
+            && $plan->is_credit_card === $fields['is_credit_card']
+            && $plan->purchase_date === $fields['purchase_date'];
     }
 
     private function data(InstallmentPlan $plan): array
@@ -159,6 +161,8 @@ final class InstallmentController
             'first_date' => $plan->first_date,
             'account_id' => $plan->account_id,
             'category_id' => $plan->category_id,
+            'is_credit_card' => $plan->is_credit_card,
+            'purchase_date' => $plan->purchase_date,
         ];
     }
 }
