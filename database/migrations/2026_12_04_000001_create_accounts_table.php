@@ -10,7 +10,7 @@ return new class extends Migration
     {
         Schema::create('accounts', function (Blueprint $table): void {
             $table->id();
-            $table->foreignId('user_id')->constrained();
+            $table->foreignId('user_id')->index()->constrained();
             $table->string('name');
             $table->decimal('opening_balance', 15, 2);
             $table->boolean('archived')->default(false);

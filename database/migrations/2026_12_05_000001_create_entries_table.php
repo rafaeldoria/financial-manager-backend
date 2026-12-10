@@ -11,8 +11,8 @@ return new class extends Migration
         Schema::create('entries', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('user_id')->constrained();
-            $table->foreignId('account_id')->constrained();
-            $table->foreignId('category_id')->constrained();
+            $table->foreignId('account_id')->index()->constrained();
+            $table->foreignId('category_id')->index()->constrained();
             $table->enum('type', ['income', 'expense']);
             $table->decimal('amount', 15, 2);
             $table->string('description');
