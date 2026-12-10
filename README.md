@@ -1,10 +1,10 @@
 # Financial Manager Backend
 
-The Laravel backend serves the JSON API. The starter exposes `GET /api/health` to check the MySQL connection.
+The Laravel backend serves the JSON API. The starter exposes `GET /api/health` to check the PostgreSQL connection.
 
 ## Stack and layout
 
-The backend uses Laravel 13, PHP, Composer, and MySQL through PDO. The current Composer lockfile requires PHP 8.4.1 or later. PHPUnit is available through the development dependencies.
+The backend uses Laravel 13, PHP, Composer, and PostgreSQL 17 through PDO. The current Composer lockfile requires PHP 8.4.1 or later. PHPUnit is available through the development dependencies.
 
 - `bootstrap/app.php` registers API routes and configures JSON error responses for the API.
 - `routes/api.php` defines the health endpoint. Application code belongs in `app/`.
@@ -12,11 +12,11 @@ The backend uses Laravel 13, PHP, Composer, and MySQL through PDO. The current C
 
 ## Configuration
 
-Use [`.env.example`](.env.example) as the template for `.env`. Configure `APP_KEY` and the MySQL connection with `DB_CONNECTION=mysql`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD`. In the project Compose environment, MySQL is reachable at `db:3306`, Compose supplies the database name and credentials, and the container generates the application key when `APP_KEY` is empty. Keep local secrets in `.env`.
+Use [`.env.example`](.env.example) as the template for `.env`. Configure `APP_KEY` and the PostgreSQL connection with `DB_CONNECTION=pgsql`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD`. In the project Compose environment, PostgreSQL is reachable at `db:5432`, Compose supplies the database name and credentials, and the container generates the application key when `APP_KEY` is empty. Keep local secrets in `.env`.
 
 ## Commands
 
-Run these commands from the backend directory with PHP and its extensions compatible with the lockfile and Composer. The running application also needs PDO MySQL.
+Run these commands from the backend directory with PHP and its extensions compatible with the lockfile and Composer. The running application also needs the `pdo_pgsql` extension.
 
 | Command | Purpose |
 | --- | --- |
@@ -24,7 +24,7 @@ Run these commands from the backend directory with PHP and its extensions compat
 | `php artisan key:generate` | Set the application key in the local `.env`. |
 | `php artisan serve` | Start the Laravel development server. |
 | `php artisan migrate` | Apply pending migrations to the configured database. |
-| `composer test` | Run PHPUnit with the dedicated MySQL test configuration. |
+| `composer test` | Run PHPUnit with the dedicated PostgreSQL test configuration. |
 | `composer lint` | Check PHP style with Pint's default Laravel preset. |
 | `composer analyse` | Analyse `app/` and `routes/` with PHPStan and Larastan at level 5. |
 
@@ -34,11 +34,11 @@ Run `vendor/bin/pint` to apply style fixes. Review the diff after formatting.
 
 ## Tests
 
-From the workspace root, run `docker compose --project-directory docker exec backend composer test` after starting the local environment. Compose supplies the test database settings and credentials from `docker/.env`. The default schema and account are both named `app_local_test`. See the [Docker test database setup](../docker/README.md#mysql-test-database) for provisioning and credential changes.
+From the workspace root, run `docker compose --project-directory docker exec backend composer test` after starting the local environment. Compose supplies the test database settings and credentials from `docker/.env`. The default database and role are both named `app_local_test`. The role is not a superuser and cannot connect to the development database. See the [Docker test database setup](../docker/README.md#postgresql-test-database) for provisioning and credential changes.
 
-Outside Compose, run `composer install` with development dependencies and copy `.env.example` to `.env` if needed. Use PHP with PDO MySQL and a reachable MySQL instance. Set `DB_HOST` and `DB_PORT` for that instance. Export `DB_DATABASE` and `DB_USERNAME` for the development schema and account, and `DB_TEST_DATABASE`, `DB_TEST_USERNAME`, and `DB_TEST_PASSWORD` for the provisioned test schema and account. Keep the password out of version control.
+Outside Compose, run `composer install` with development dependencies and copy `.env.example` to `.env` if needed. Use PHP with `pdo_pgsql` and a reachable PostgreSQL 17 instance. Set `DB_HOST` and `DB_PORT` for that instance. Export `DB_DATABASE` and `DB_USERNAME` for the development database and role, and `DB_TEST_DATABASE`, `DB_TEST_USERNAME`, and `DB_TEST_PASSWORD` for a provisioned test database and a non-superuser role that owns it. The CI workflow shows the minimal provisioning. Keep the password out of version control.
 
-The PHPUnit bootstrap selects MySQL with the test credentials and rejects missing credentials, reuse of the development schema or account, and the root account before Laravel starts. It uses a separate configuration cache path so it cannot load cached development settings.
+The PHPUnit bootstrap selects PostgreSQL (`pgsql`) with the test credentials and rejects missing credentials, reuse of the development database or role, and the `postgres` role before Laravel starts. `TestDatabaseTest` also checks that the test role is not a superuser. Tests that commit rows, such as the concurrency tests, clean up with `DELETE` in foreign-key order and keep the global categories. It uses a separate configuration cache path so it cannot load cached development settings.
 
 ## Registration
 
