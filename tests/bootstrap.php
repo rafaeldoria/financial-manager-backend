@@ -14,8 +14,8 @@ if ($developmentDatabase === '' || $developmentUsername === '') {
     throw new RuntimeException('Set DB_DATABASE and DB_USERNAME so PHPUnit can check database isolation.');
 }
 
-if (strcasecmp($database, $developmentDatabase) === 0 || $username === $developmentUsername || strcasecmp($username, 'root') === 0) {
-    throw new RuntimeException('PHPUnit requires a database and a non-root account dedicated to tests.');
+if (strcasecmp($database, $developmentDatabase) === 0 || $username === $developmentUsername || strcasecmp($username, 'postgres') === 0) {
+    throw new RuntimeException('PHPUnit requires a dedicated test database and a test account other than postgres.');
 }
 
 $configCache = __DIR__.'/../bootstrap/cache/config-testing.php';
@@ -30,7 +30,7 @@ foreach ([
     'PHPUNIT_DEVELOPMENT_USERNAME' => $developmentUsername,
     'APP_ENV' => 'testing',
     'APP_CONFIG_CACHE' => $configCache,
-    'DB_CONNECTION' => 'mysql',
+    'DB_CONNECTION' => 'pgsql',
     'DB_DATABASE' => $database,
     'DB_USERNAME' => $username,
     'DB_PASSWORD' => $password,
