@@ -60,4 +60,23 @@ final class Entry extends Model
             ->where($actual, '<=', $to)
             ->orWhere(fn (Builder $pending) => $pending->whereNull($actual)->where($expected, '<=', $to)));
     }
+
+    /**
+     * Description contains the text, ignoring case and accents; `%` and `_` match literally.
+     * translate() folds common Latin accents in both cases without a database extension, so the
+     * result does not depend on how the database locale lowercases accented letters.
+     *
+     * @param  Builder<Entry>  $query
+     */
+    #[Scope]
+    protected function descriptionContains(Builder $query, string $search): void
+    {
+        $accents = ['áàâãäåéèêëíìîïóòôõöúùûüçñýÁÀÂÃÄÅÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑÝ', 'aaaaaaeeeeiiiiooooouuuucnyaaaaaaeeeeiiiiooooouuuucny'];
+        $pattern = '%'.addcslashes($search, '\\%_').'%';
+
+        $query->whereRaw(
+            'lower(translate('.$query->qualifyColumn('description').', ?, ?)) like lower(translate(?, ?, ?))',
+            [...$accents, $pattern, ...$accents],
+        );
+    }
 }

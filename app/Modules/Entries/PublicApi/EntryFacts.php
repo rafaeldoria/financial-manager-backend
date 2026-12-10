@@ -18,7 +18,7 @@ final class EntryFacts
             ->whereIn('account_id', $accountIds)
             ->groupBy('account_id')
             ->select('account_id')
-            ->selectRaw('MAX(actual_date IS NULL) AS pending')
+            ->selectRaw('bool_or(actual_date IS NULL) AS pending')
             ->selectRaw("SUM(CASE WHEN actual_date <= ? THEN CASE WHEN type = 'expense' THEN -amount ELSE amount END ELSE 0 END) AS total", [$today])
             ->toBase()
             ->get();
@@ -33,7 +33,7 @@ final class EntryFacts
 
         $series = RecurringSeries::forOwner($userId)->whereIn('account_id', $accountIds)
             ->groupBy('account_id')->select('account_id')
-            ->selectRaw('MAX(next_date IS NOT NULL) AS pending')->toBase()->get();
+            ->selectRaw('bool_or(next_date IS NOT NULL) AS pending')->toBase()->get();
         foreach ($series as $row) {
             $id = (int) $row->account_id;
             $facts[$id] ??= ['pending' => false, 'total' => '0.00'];

@@ -102,6 +102,13 @@ final class RegisterUserTest extends TestCase
         $this->assertDatabaseCount('users', 2);
     }
 
+    public function test_registration_stores_the_email_in_lowercase(): void
+    {
+        $this->postJson('/api/register', ['email' => 'First.User@Example.TEST', 'password' => self::PASSWORD])->assertNoContent(201);
+
+        $this->assertSame('first.user@example.test', User::query()->sole()->email);
+    }
+
     public function test_mysql_enforces_email_uniqueness(): void
     {
         $attributes = ['email' => 'first@example.test', 'password' => Hash::make(self::PASSWORD)];

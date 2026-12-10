@@ -13,7 +13,7 @@ final class ForgotPasswordController
 {
     public function __invoke(Request $request): JsonResponse
     {
-        $email = $request->validate(['email' => ['required', 'string', 'email', 'max:254']])['email'];
+        $email = mb_strtolower($request->validate(['email' => ['required', 'string', 'email', 'max:254']])['email']);
 
         try {
             // Only a verified address receives the link, and the answer never says whether one was sent.

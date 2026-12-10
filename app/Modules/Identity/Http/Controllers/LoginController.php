@@ -16,6 +16,7 @@ final class LoginController
             'password' => ['required', 'string'],
         ]);
 
+        $credentials['email'] = mb_strtolower($credentials['email']);
         $password = $credentials['password'];
 
         $authenticated = strlen($password) <= 72

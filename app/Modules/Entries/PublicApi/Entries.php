@@ -80,7 +80,7 @@ final class Entries
             $query->where('category_id', $filters['category_id']);
         }
         if (isset($filters['search'])) {
-            $query->where('description', 'like', '%'.addcslashes($filters['search'], '\\%_').'%');
+            $query->descriptionContains($filters['search']);
         }
 
         return ($lock ? $query->lockForUpdate() : $query)->get();

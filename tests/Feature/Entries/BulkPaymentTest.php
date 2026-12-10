@@ -38,6 +38,20 @@ final class BulkPaymentTest extends TestCase
         $this->getJson('/api/cash-flow/bulk-payment?month=2026-12')->assertUnprocessable();
     }
 
+    public function test_preview_search_matches_descriptions_ignoring_case_and_accents(): void
+    {
+        $account = $this->account('100.00');
+        $category = $this->category();
+        $this->card($account, $category, '3.00', '2026-12-10', ['description' => 'Café da manhã']);
+        $this->card($account, $category, '4.00', '2026-12-10', ['description' => 'Market']);
+        $base = '/api/cash-flow/bulk-payment?month=2026-12&account_id='.$account.'&search=';
+
+        foreach (['cafe', 'CAFE', 'Cafe', 'CAFÉ', 'MANHA'] as $search) {
+            $this->getJson($base.urlencode($search))->assertOk()->assertJsonPath('data.groups.0.total', '3.00')->assertJsonPath('data.groups.0.count', 1);
+        }
+        $this->getJson($base.'tea')->assertOk()->assertJsonCount(0, 'data.groups');
+    }
+
     public function test_confirmed_set_is_paid_once_without_creating_records_and_a_retry_returns_the_same_result(): void
     {
         $account = $this->account('100.00');

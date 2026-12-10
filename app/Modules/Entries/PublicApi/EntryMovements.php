@@ -32,7 +32,7 @@ final class EntryMovements
             $query->where('entries.type', 'expense')->where('entries.is_credit_card', true);
         }
         if (isset($filters['search'])) {
-            $query->where('entries.description', 'like', '%'.addcslashes($filters['search'], '\\%_').'%');
+            $query->descriptionContains($filters['search']);
         }
 
         return $query
@@ -106,7 +106,7 @@ final class EntryMovements
     {
         $rows = Entry::forOwner($userId)->toBase()
             ->whereNotNull('actual_date')->whereBetween('actual_date', [$from, $to])
-            ->selectRaw("DATE_FORMAT(actual_date, '%Y-%m') AS month, type, SUM(amount) AS total")
+            ->selectRaw("to_char(actual_date, 'YYYY-MM') AS month, type, SUM(amount) AS total")
             ->groupBy('month', 'type')->get();
 
         $months = [];
