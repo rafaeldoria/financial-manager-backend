@@ -3,19 +3,28 @@
 namespace Tests\Concerns;
 
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use PDO;
 use Throwable;
 
 /**
- * Sends requests from separate processes, each with its own MySQL connection, so row locks and
+ * Sends requests from separate processes, each with its own PostgreSQL connection, so row locks and
  * transactions behave as they do under real simultaneous traffic.
  *
  * The test must not run inside a wrapping transaction: the children could not see its data.
  */
 trait RunsConcurrentRequests
 {
+    /**
+     * Every table except `migrations`, children before the tables they reference, so committed rows can be
+     * deleted without special privileges. `categories` keeps its global rows (no `user_id`), seeded by the
+     * migrations; truncating with CASCADE would erase them through `users`.
+     */
+    protected const COMMITTED_TABLES = [
+        'installment_items', 'recurring_occurrences', 'entries', 'installment_plans', 'recurring_series',
+        'transfers', 'submissions', 'categories', 'accounts', 'password_reset_tokens', 'users',
+    ];
+
     /**
      * Holds a row lock on an independent connection while every request starts, then releases it, so
      * all of them are in flight and contend for the same rows.
@@ -80,23 +89,23 @@ trait RunsConcurrentRequests
 
     protected function tearDown(): void
     {
-        DB::statement('SET FOREIGN_KEY_CHECKS=0');
-        foreach (Schema::getTableListing(schemaQualified: false) as $table) {
-            if (! in_array($table, ['migrations', 'categories'], true)) {
-                DB::table($table)->truncate();
-            }
-        }
-        DB::table('categories')->whereNotNull('user_id')->delete();
-        DB::statement('SET FOREIGN_KEY_CHECKS=1');
+        $this->deleteCommittedRows();
 
         parent::tearDown();
+    }
+
+    protected function deleteCommittedRows(): void
+    {
+        foreach (self::COMMITTED_TABLES as $table) {
+            DB::table($table)->when($table === 'categories', fn ($query) => $query->whereNotNull('user_id'))->delete();
+        }
     }
 
     private function openGate(string $sql, array $bindings): PDO
     {
         $config = config('database.connections.'.config('database.default'));
         $gate = new PDO(
-            "mysql:host={$config['host']};port={$config['port']};dbname={$config['database']}",
+            "pgsql:host={$config['host']};port={$config['port']};dbname={$config['database']}",
             $config['username'],
             $config['password'],
             [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],

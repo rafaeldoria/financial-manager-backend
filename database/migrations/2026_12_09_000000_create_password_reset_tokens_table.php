@@ -9,7 +9,9 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('password_reset_tokens', function (Blueprint $table): void {
-            $table->string('email', 254)->collation('utf8mb4_0900_as_ci')->primary();
+            // Laravel's token repository writes and reads this column with the user's stored email,
+            // which is lowercase, so a plain primary key matches case-insensitively.
+            $table->string('email', 254)->primary();
             $table->string('token');
             $table->timestamp('created_at')->nullable();
         });

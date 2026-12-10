@@ -107,6 +107,28 @@ final class PasswordRecoveryTest extends TestCase
         $this->assertTrue(Hash::check(self::NEW_PASSWORD, $user->fresh()->password));
     }
 
+    public function test_forgot_and_reset_match_the_email_in_any_case(): void
+    {
+        Notification::fake();
+        $user = $this->user('verified@example.test', verified: true);
+        $other = $this->user('other@example.test', verified: true);
+        $otherHash = $other->password;
+
+        $this->postJson('/api/forgot-password', ['email' => 'Verified@Example.TEST'])->assertOk()->assertExactJson(['message' => self::GENERIC]);
+        $token = null;
+        Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use (&$token) {
+            $token = $notification->token;
+
+            return true;
+        });
+        Notification::assertCount(1);
+
+        $this->postJson('/api/reset-password', ['token' => $token, 'email' => 'VERIFIED@example.test', 'password' => self::NEW_PASSWORD])->assertNoContent();
+
+        $this->assertTrue(Hash::check(self::NEW_PASSWORD, $user->fresh()->password));
+        $this->assertSame($otherHash, $other->fresh()->password);
+    }
+
     public function test_wrong_expired_and_foreign_tokens_and_unknown_or_unverified_addresses_fail_alike(): void
     {
         Notification::fake();

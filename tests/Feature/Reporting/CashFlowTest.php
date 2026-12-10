@@ -225,7 +225,9 @@ final class CashFlowTest extends TestCase
         $this->getJson($base.'&type=transfer')->assertJsonCount(1, 'data.items');
         $this->getJson($base.'&type=expense')->assertJsonCount(2, 'data.items');
         $this->getJson($base.'&type=all')->assertJsonCount(3, 'data.items');
-        $this->getJson($base.'&search=cafe')->assertJsonCount(1, 'data.items');
+        foreach (['cafe', 'CAFE', 'Cafe', 'CAFÉ'] as $search) {
+            $this->getJson($base.'&search='.urlencode($search))->assertJsonCount(1, 'data.items');
+        }
         $this->getJson($base.'&search='.urlencode('50%'))->assertJsonCount(1, 'data.items');
         $this->getJson($base.'&search='.urlencode('%'))->assertJsonCount(1, 'data.items');
         $this->getJson($base.'&search='.urlencode('_'))->assertJsonCount(1, 'data.items');

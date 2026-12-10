@@ -16,7 +16,7 @@ final class ResetPasswordController
     {
         $status = Password::reset(
             [
-                'email' => $request->validated('email'),
+                'email' => mb_strtolower($request->validated('email')),
                 'token' => $request->validated('token'),
                 'password' => $request->validated('password'),
                 'email_verified_at' => static fn (Builder $query) => $query->whereNotNull('email_verified_at'),

@@ -10,7 +10,7 @@ use Tests\Concerns\RunsConcurrentRequests;
 use Tests\Concerns\UsesBrowserSession;
 use Tests\TestCase;
 
-/** These tests commit real rows and send requests from separate processes against MySQL. */
+/** These tests commit real rows and send requests from separate processes against PostgreSQL. */
 final class ConcurrentWritesTest extends TestCase
 {
     use CreatesFinancialData, RefreshDatabase, RunsConcurrentRequests, UsesBrowserSession {

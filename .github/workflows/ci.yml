@@ -16,18 +16,17 @@ jobs:
     timeout-minutes: 15
 
     services:
-      mysql:
-        image: mysql:8.4
-        # Disposable credentials used only by this job's MySQL service.
+      postgres:
+        image: postgres:17-alpine
+        # Disposable development-side superuser, valid only inside this job. It is never the test role.
         env:
-          MYSQL_ROOT_PASSWORD: ci_root_password
-          MYSQL_DATABASE: financial_manager_test
-          MYSQL_USER: financial_manager_test
-          MYSQL_PASSWORD: ci_test_password
+          POSTGRES_DB: financial_manager
+          POSTGRES_USER: financial_manager
+          POSTGRES_PASSWORD: ci_dev_password
         ports:
-          - 3306/tcp
+          - 5432/tcp
         options: >-
-          --health-cmd="mysqladmin ping --host=127.0.0.1 --silent"
+          --health-cmd="pg_isready -U financial_manager -d financial_manager"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=20
@@ -42,7 +41,7 @@ jobs:
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.4'
-          extensions: pdo_mysql, pcntl, posix
+          extensions: pdo_pgsql, pcntl, posix
           tools: composer:v2
           coverage: none
 
@@ -66,10 +65,31 @@ jobs:
           cp .env.example .env
           php artisan key:generate --no-interaction
 
+      - name: Provision the test database
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgres.ports['5432'] }}
+          PGUSER: financial_manager
+          PGPASSWORD: ci_dev_password
+        # A short form of docker/provision-test-db.sh, which this repository does not contain:
+        # a dedicated non-superuser role and database, with PUBLIC access revoked.
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -d financial_manager <<'SQL'
+          CREATE ROLE financial_manager_test LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD 'ci_test_password';
+          CREATE DATABASE financial_manager_test OWNER financial_manager_test;
+          REVOKE ALL ON DATABASE financial_manager FROM PUBLIC;
+          REVOKE ALL ON DATABASE postgres FROM PUBLIC;
+          REVOKE ALL ON DATABASE financial_manager_test FROM PUBLIC;
+          SQL
+          if PGUSER=financial_manager_test PGPASSWORD=ci_test_password psql -X -d financial_manager -c 'SELECT 1'; then
+            echo 'The test role can connect to the development database.' >&2
+            exit 1
+          fi
+
       - name: Run PHPUnit
         env:
           DB_HOST: 127.0.0.1
-          DB_PORT: ${{ job.services.mysql.ports['3306'] }}
+          DB_PORT: ${{ job.services.postgres.ports['5432'] }}
           # PHPUnit checks these against the test database and account before starting Laravel.
           DB_DATABASE: financial_manager
           DB_USERNAME: financial_manager

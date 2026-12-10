@@ -102,13 +102,19 @@ final class RegisterUserTest extends TestCase
         $this->assertDatabaseCount('users', 2);
     }
 
-    public function test_mysql_enforces_email_uniqueness(): void
+    public function test_registration_stores_the_email_in_lowercase(): void
     {
-        $attributes = ['email' => 'first@example.test', 'password' => Hash::make(self::PASSWORD)];
-        User::query()->create($attributes);
+        $this->postJson('/api/register', ['email' => 'First.User@Example.TEST', 'password' => self::PASSWORD])->assertNoContent(201);
+
+        $this->assertSame('first.user@example.test', User::query()->sole()->email);
+    }
+
+    public function test_the_database_enforces_case_insensitive_email_uniqueness(): void
+    {
+        User::query()->create(['email' => 'first@example.test', 'password' => Hash::make(self::PASSWORD)]);
 
         $this->expectException(UniqueConstraintViolationException::class);
-        User::query()->create($attributes);
+        User::query()->create(['email' => 'First@Example.TEST', 'password' => Hash::make(self::PASSWORD)]);
     }
 
     public function test_database_write_failures_do_not_expose_account_data(): void
@@ -119,10 +125,10 @@ final class RegisterUserTest extends TestCase
         $passwordHash = null;
 
         DB::connection()->beforeExecuting(function (string $sql, array $bindings) use (&$passwordHash): void {
-            if (str_starts_with($sql, 'insert into `users`')) {
+            if (str_starts_with($sql, 'insert into "users"')) {
                 $passwordHash = $bindings[1];
 
-                throw new QueryException('mysql', $sql, $bindings, new RuntimeException('Write failed.'));
+                throw new QueryException('pgsql', $sql, $bindings, new RuntimeException('Write failed.'));
             }
         });
 

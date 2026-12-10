@@ -44,6 +44,17 @@ final class LoginTest extends TestCase
         $this->readCurrentUser($firstLogin)->assertOk()->assertExactJson(['email' => self::EMAIL, 'email_verified' => false]);
     }
 
+    public function test_login_matches_the_email_in_any_case(): void
+    {
+        $this->createAccount(self::EMAIL, self::PASSWORD);
+        $this->createAccount(self::SECOND_EMAIL, self::SECOND_PASSWORD);
+        $this->startBrowserSession();
+
+        $login = $this->postJson('/api/login', $this->credentials('First@Example.TEST'))->assertNoContent();
+
+        $this->readCurrentUser($login)->assertOk()->assertExactJson(['email' => self::EMAIL, 'email_verified' => false]);
+    }
+
     public function test_unknown_email_wrong_password_and_password_from_another_account_share_a_generic_error(): void
     {
         $this->createAccount(self::EMAIL, self::PASSWORD);
@@ -138,8 +149,8 @@ final class LoginTest extends TestCase
         Exceptions::fake();
         config(['app.debug' => true]);
         DB::connection()->beforeExecuting(function (string $sql, array $bindings): void {
-            if (str_starts_with($sql, 'select * from `users`') && in_array(self::EMAIL, $bindings, true)) {
-                throw new QueryException('mysql', $sql, $bindings, new RuntimeException('Lookup failed.'));
+            if (str_starts_with($sql, 'select * from "users"') && in_array(self::EMAIL, $bindings, true)) {
+                throw new QueryException('pgsql', $sql, $bindings, new RuntimeException('Lookup failed.'));
             }
         });
 

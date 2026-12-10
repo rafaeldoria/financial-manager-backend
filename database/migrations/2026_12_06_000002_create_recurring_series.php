@@ -11,8 +11,8 @@ return new class extends Migration
         Schema::create('recurring_series', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('user_id')->constrained();
-            $table->foreignId('account_id')->constrained();
-            $table->foreignId('category_id')->constrained();
+            $table->foreignId('account_id')->index()->constrained();
+            $table->foreignId('category_id')->index()->constrained();
             $table->enum('type', ['income', 'expense']);
             $table->string('description');
             $table->decimal('amount', 15, 2);

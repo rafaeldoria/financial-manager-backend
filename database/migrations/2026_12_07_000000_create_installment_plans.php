@@ -12,8 +12,8 @@ return new class extends Migration
             $table->id();
             $table->foreignId('user_id')->constrained();
             $table->string('submission_id', 36);
-            $table->foreignId('account_id')->constrained();
-            $table->foreignId('category_id')->constrained();
+            $table->foreignId('account_id')->index()->constrained();
+            $table->foreignId('category_id')->index()->constrained();
             $table->string('description');
             $table->decimal('total_amount', 15, 2);
             $table->unsignedSmallInteger('installment_count');

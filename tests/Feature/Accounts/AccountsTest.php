@@ -125,8 +125,8 @@ final class AccountsTest extends TestCase
         Exceptions::fake();
         config(['app.debug' => true]);
         DB::connection()->beforeExecuting(function (string $sql, array $bindings): void {
-            if (str_starts_with($sql, 'insert into `accounts`')) {
-                throw new QueryException('mysql', $sql, $bindings, new RuntimeException('Insert failed.'));
+            if (str_starts_with($sql, 'insert into "accounts"')) {
+                throw new QueryException('pgsql', $sql, $bindings, new RuntimeException('Insert failed.'));
             }
         });
 
