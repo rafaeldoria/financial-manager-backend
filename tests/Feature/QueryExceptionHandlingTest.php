@@ -18,9 +18,10 @@ final class QueryExceptionHandlingTest extends TestCase
         Log::driver()->getLogger()->setHandlers([$logs]);
         Route::get('/api/failing-query', function (): never {
             $driver = new PDOException('Connection lost.');
-            $driver->errorInfo = ['HY000', 2006, 'MySQL server has gone away'];
+            // pdo_pgsql puts the SQLSTATE first and always reports driver code 7 (PGRES_FATAL_ERROR).
+            $driver->errorInfo = ['08006', 7, 'server closed the connection unexpectedly'];
 
-            throw new QueryException('mysql', 'select * from `users` where `email` = ?', ['private@example.test'], $driver);
+            throw new QueryException('pgsql', 'select * from "users" where "email" = ?', ['private@example.test'], $driver);
         });
 
         $this->getJson('/api/failing-query')->assertInternalServerError()->assertExactJson(['message' => 'Server Error']);
@@ -28,7 +29,7 @@ final class QueryExceptionHandlingTest extends TestCase
         $records = $logs->getRecords();
         $this->assertCount(1, $records);
         $this->assertSame('Database query failed.', $records[0]->message);
-        $this->assertSame(['sqlstate' => 'HY000', 'driver_code' => 2006], $records[0]->context);
+        $this->assertSame(['sqlstate' => '08006', 'driver_code' => 7], $records[0]->context);
         $this->assertStringNotContainsString('private@example.test', json_encode($records[0]->toArray(), JSON_THROW_ON_ERROR));
     }
 }
