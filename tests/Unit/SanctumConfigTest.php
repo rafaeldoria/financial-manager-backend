@@ -40,6 +40,7 @@ final class SanctumConfigTest extends TestCase
 
             return;
         }
+        $_ENV['SANCTUM_STATEFUL_DOMAINS'] = $_SERVER['SANCTUM_STATEFUL_DOMAINS'] = $value;
         putenv('SANCTUM_STATEFUL_DOMAINS='.$value);
     }
 }
