@@ -61,10 +61,21 @@ final class EmailVerificationTest extends TestCase
         });
         $this->assertStringStartsWith('https://app.example.test/api/email/verify/'.$user->id.'/'.sha1($user->email).'?expires=', $link);
 
-        $this->get(substr($link, strlen('https://app.example.test')))->assertRedirect('/verify-email?status=verified');
+        $this->get(substr($link, strlen('https://app.example.test')))->assertRedirect('https://app.example.test/verify-email?status=verified');
 
         $this->assertNotNull($user->fresh()->email_verified_at);
         $this->assertNull($other->fresh()->email_verified_at);
+    }
+
+    public function test_the_verification_redirects_use_app_url_as_their_origin(): void
+    {
+        config(['app.url' => 'https://app.example.test']);
+        $user = $this->user('first@example.test');
+
+        $this->get(URL::temporarySignedRoute('verification.verify', now()->addHour(), ['id' => $user->id, 'hash' => sha1($user->email)], false))
+            ->assertRedirect('https://app.example.test/verify-email?status=verified');
+        $this->get('/api/email/verify/'.$user->id.'/'.sha1($user->email))
+            ->assertRedirect('https://app.example.test/verify-email?status=invalid');
     }
 
     public function test_an_already_used_link_still_succeeds_and_changes_nothing(): void
