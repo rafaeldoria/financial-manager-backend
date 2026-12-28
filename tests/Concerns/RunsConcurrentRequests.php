@@ -22,7 +22,7 @@ trait RunsConcurrentRequests
      */
     protected const COMMITTED_TABLES = [
         'installment_items', 'recurring_occurrences', 'entries', 'installment_plans', 'recurring_series',
-        'transfers', 'submissions', 'categories', 'accounts', 'password_reset_tokens', 'users',
+        'transfers', 'submissions', 'categories', 'accounts', 'password_reset_tokens', 'sessions', 'users',
     ];
 
     /**

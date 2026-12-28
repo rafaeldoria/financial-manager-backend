@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\AcceptJson;
+use App\Http\Middleware\ResolveClientAddress;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
@@ -15,6 +16,7 @@ return Application::configure(basePath: dirname(__DIR__))
         api: __DIR__.'/../routes/api.php',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->append(ResolveClientAddress::class);
         $middleware->statefulApi();
         $middleware->throttleApi();
         $middleware->prependToPriorityList(AuthenticatesRequests::class, AcceptJson::class);
