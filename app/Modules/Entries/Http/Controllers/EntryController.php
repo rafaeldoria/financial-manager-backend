@@ -2,6 +2,7 @@
 
 namespace App\Modules\Entries\Http\Controllers;
 
+use App\Modules\Entries\Http\Requests\ListEntriesRequest;
 use App\Modules\Entries\Http\Requests\SaveEntryRequest;
 use App\Modules\Entries\PublicApi\Entries;
 use App\Modules\Entries\PublicApi\EntryAccounts;
@@ -19,11 +20,12 @@ final class EntryController
         private readonly Entries $entries,
     ) {}
 
-    public function index(Request $request): JsonResponse
+    public function index(ListEntriesRequest $request): JsonResponse
     {
-        $request->validate(['page' => ['sometimes', 'integer', 'min:1', 'max:100000000']]);
+        $userId = $request->user()->getAuthIdentifier();
+        $perPage = (int) ($request->validated('per_page') ?? Entries::PER_PAGE);
 
-        return $this->respond($this->entries->page($request->user()->getAuthIdentifier(), $request->route('type')));
+        return $this->respond($this->entries->page($userId, $request->route('type'), $request->filters(), $perPage));
     }
 
     public function show(Request $request, string $entry): JsonResponse

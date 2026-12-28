@@ -180,6 +180,21 @@ Every creation of income, an expense, a transfer, or a recurring series requires
 
 Any change to a paid expense or a received income that would leave an account negative returns `422` with `code: "negative_balance"`, `resulting_balances` keyed by account ID and, when only one account is affected, `resulting_balance` as a decimal string. This covers recording or editing a payment and also editing, moving, reverting to pending, or deleting a received income. After the user confirms, repeat the request with that value in `confirmed_balance` (the entry's own account) or the map in `confirmed_balances`. The server rechecks the resulting balance and asks again if it is negative and has changed. Declining the confirmation leaves the entry and balance intact. Delete with `DELETE /api/expenses/{id}` or `DELETE /api/income/{id}` and `{"confirmed": true}`, plus `confirmed_balances` when confirming a negative balance.
 
+#### Expense list
+
+`GET /api/expenses` also accepts these optional query parameters. Income ignores them. Without them the response is unchanged: 20 expenses, newest ID first.
+
+| Parameter | Accepted value |
+| --- | --- |
+| `per_page` | `10`, `25`, `50`, or `100`. Absent means 20. |
+| `search` | Up to 100 characters. Part of the description, ignoring case and accents. `%` and `_` match literally. |
+| `account_id`, `category_id` | Positive integer. Archived accounts are accepted. Another user's ID matches nothing. |
+| `status` | `pending` or `paid`. |
+| `purchase_from`, `purchase_to` | `YYYY-MM-DD`. Expenses without a purchase date are left out while either is set. |
+| `expected_from`, `expected_to` | `YYYY-MM-DD`, over the expected payment (due) date. |
+
+Filters combine with AND. Date ranges are inclusive and either end may be empty. An end before its start and any other invalid value answer `422` on that parameter. An empty filter is ignored. The response keeps `data.items`, `data.page`, and `data.has_more`.
+
 ### Transfers
 
 `GET /api/transfers?page=1` returns up to 20 transfers in `data.items`, with `data.page` and `data.has_more`. Each transfer appears once with its ID, source and destination account IDs, exact amount, and operation date. `GET /api/transfers/{id}` returns its details.
