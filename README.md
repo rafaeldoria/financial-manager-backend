@@ -178,6 +178,21 @@ Send `POST /api/income` to create or `PATCH /api/income/{id}` to replace editabl
 
 Accounts include `can_archive`; detail also includes `opening_balance_editable`. Linked income prevents account deletion, opening-balance changes, and deletion of its category. `POST /api/accounts/{id}/archive` and `POST /api/accounts/{id}/reactivate` return updated account details. Archiving requires financial links, a zero current balance, and no pending entries. Archived accounts retain their history and must be reactivated before entry changes.
 
+### Expense list
+
+`GET /api/expenses` also accepts these optional query parameters. Income ignores them. Without them the response is unchanged: 20 expenses, newest ID first.
+
+| Parameter | Accepted value |
+| --- | --- |
+| `per_page` | `10`, `25`, `50`, or `100`. Absent means 20. |
+| `search` | Up to 100 characters. Part of the description, ignoring case and accents. `%` and `_` match literally. |
+| `account_id`, `category_id` | Positive integer. Archived accounts are accepted. Another user's ID matches nothing. |
+| `status` | `pending` or `paid`. |
+| `purchase_from`, `purchase_to` | `YYYY-MM-DD`. Expenses without a purchase date are left out while either is set. |
+| `expected_from`, `expected_to` | `YYYY-MM-DD`, over the expected payment (due) date. |
+
+Filters combine with AND. Date ranges are inclusive and either end may be empty. An end before its start and any other invalid value answer `422` on that parameter. An empty filter is ignored. The response keeps `data.items`, `data.page`, and `data.has_more`.
+
 ### Expenses
 
 `GET /api/expenses` and `GET /api/expenses/{id}` use the Income pagination and response format. Use the same fields for `POST /api/expenses` and `PATCH /api/expenses/{id}`, with `status: "paid"` and an actual payment date to record payment. Creation defaults to pending. A single-payment card purchase is one pending expense and is settled through its own detail. Both pending and paid expenses protect account and category links and block opening-balance changes. Pending expenses prevent archival.
