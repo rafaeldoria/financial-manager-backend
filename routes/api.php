@@ -11,6 +11,7 @@ use App\Modules\Entries\Http\Controllers\InstallmentController;
 use App\Modules\Entries\Http\Controllers\RecurrenceController;
 use App\Modules\Identity\Http\Controllers\CurrentUserController;
 use App\Modules\Identity\Http\Controllers\ListTimeZonesController;
+use App\Modules\Identity\Http\Controllers\ProfileController;
 use App\Modules\Reporting\Http\Controllers\CashFlowController;
 use App\Modules\Reporting\Http\Controllers\DashboardController;
 use App\Modules\Reporting\Http\Controllers\PrepareCashFlowController;
@@ -32,6 +33,9 @@ Route::get('/time-zones', ListTimeZonesController::class);
 Route::get('/user', CurrentUserController::class)->middleware('auth:sanctum');
 
 Route::middleware([AcceptJson::class, 'auth:sanctum', 'verified', RequireSessionContext::class])->group(function (): void {
+    Route::get('/profile', [ProfileController::class, 'show']);
+    Route::patch('/profile', [ProfileController::class, 'update']);
+
     Route::get('/categories', [CategoryController::class, 'index']);
     Route::post('/categories', [CategoryController::class, 'store']);
     Route::get('/categories/{category}', [CategoryController::class, 'show'])->whereNumber('category');

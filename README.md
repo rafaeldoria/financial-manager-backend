@@ -104,6 +104,18 @@ Every financial endpoint keeps the `verified` middleware: unverified users recei
 
 `POST /api/reset-password` with `token`, `email`, and `password` follows the registration password policy. Success answers `204`, the token cannot be used again, and the user's other sessions stop working on their next request. A wrong, expired (60 minutes), or used token and an unknown or unverified address all answer the same `422` error on `email`. The route is limited to five requests per minute per IP. Run `php artisan migrate` to create the `password_reset_tokens` table.
 
+## Profile
+
+`GET /api/profile` and `PATCH /api/profile` read and change the signed-in user's optional profile data. No route takes a user identifier. Both require a verified email and return `200 OK` with `data` holding `email`, `full_name`, `sex`, `birth_date`, `city`, and `state`. The read returns the `X-Session-Context` header that the write sends back, as described under [Financial accounts](#financial-accounts).
+
+| Field | Accepted value |
+| --- | --- |
+| `full_name`, `city`, `state` | Text up to 255 characters. |
+| `sex` | `female` or `male`. |
+| `birth_date` | `YYYY-MM-DD`, from `1900-01-01` to today in the business time zone. |
+
+Every field is optional. A `PATCH` changes only the fields it sends; `null` or an empty string clears one. Text is trimmed. Sending `email`, `password`, `email_verified_at`, or `user_id` answers `422` and changes nothing. Guests receive `401`, unverified accounts `403`, a missing or invalid CSRF token `419`, and a missing or stale session context `409`. `GET /api/user` does not include profile data.
+
 ## Financial accounts
 
 Successful Accounts and Categories reads return an `X-Session-Context` header. Send that value with writes based on the read, alongside the standard CSRF header. A missing or stale context returns `409` for an authenticated, verified user. Discard the previous data and reload before allowing another write.
@@ -222,7 +234,7 @@ The migrations were reorganized before any release. A local database created fro
 
 ## Pending before production
 
-- Deferred product features: the profile with the user time zone (FR-004) and password change (FR-005).
+- Deferred product features: the user time zone in the profile (FR-004) and password change (FR-005).
 - Production configuration from the table above, and a first CI run of the concurrency tests on GitHub Actions.
 - Email enumeration: registering an existing email answers `422`. Revisit with the profile work.
 - An account whose email was never verified cannot recover its password, because recovery only goes to verified addresses (FR-003). The user can sign in and resend the verification email.
