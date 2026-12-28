@@ -50,6 +50,7 @@ final class CommittedRowsCleanupTest extends TestCase
         ])->assertCreated();
         $this->postJson('/api/cash-flow/prepare', ['month' => '2026-12'])->assertOk();
         DB::table('password_reset_tokens')->insert(['email' => 'owner@example.test', 'token' => 'hash', 'created_at' => now()]);
+        DB::table('sessions')->insert(['id' => Str::random(40), 'payload' => '', 'last_activity' => now()->getTimestamp()]);
         foreach (self::COMMITTED_TABLES as $table) {
             $this->assertNotSame(0, DB::table($table)->count(), "The fixture leaves no row in {$table}.");
         }

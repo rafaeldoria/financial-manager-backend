@@ -10,7 +10,10 @@ primary_region = "iad"
   APP_URL = "https://financial-manager-backend.fly.dev"
   LOG_CHANNEL = "stderr"
   DB_CONNECTION = "pgsql"
-  SESSION_DRIVER = "file"
+  SESSION_DRIVER = "database"
+  # 7 days without activity, renewed by activity.
+  SESSION_LIFETIME = "10080"
+  CLIENT_IP_HEADER = "Fly-Client-IP"
   CACHE_STORE = "file"
   QUEUE_CONNECTION = "sync"
 

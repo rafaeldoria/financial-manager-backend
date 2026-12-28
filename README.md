@@ -102,7 +102,7 @@ Every financial endpoint keeps the `verified` middleware: unverified users recei
 
 `POST /api/forgot-password` with `email` always answers `200` with the same message, whether the address is unknown, unverified, throttled by Laravel's broker (one link per minute per user), or verified. Only a verified address receives the link, which is `APP_URL/reset-password/{token}?email=…`. A failure to send is logged by exception class only. The route is limited to five requests per minute per IP (`429` with `Retry-After`).
 
-`POST /api/reset-password` with `token`, `email`, and `password` follows the registration password policy. Success answers `204` and the token cannot be used again. A wrong, expired (60 minutes), or used token and an unknown or unverified address all answer the same `422` error on `email`. The route is limited to five requests per minute per IP. Run `php artisan migrate` to create the `password_reset_tokens` table.
+`POST /api/reset-password` with `token`, `email`, and `password` follows the registration password policy. Success answers `204`, the token cannot be used again, and the user's other sessions stop working on their next request. A wrong, expired (60 minutes), or used token and an unknown or unverified address all answer the same `422` error on `email`. The route is limited to five requests per minute per IP. Run `php artisan migrate` to create the `password_reset_tokens` table.
 
 ## Financial accounts
 
@@ -199,10 +199,22 @@ None of these is applied by the local `.env.example`. Set them in the production
 | Setting | Why |
 | --- | --- |
 | `APP_ENV=production`, `APP_DEBUG=false`, a generated `APP_KEY` | No debug pages and a unique encryption key. |
-| `SESSION_SECURE_COOKIE` (defaults to `true` when `APP_ENV=production`), `SESSION_DRIVER` shared by all instances (`database` or `redis`) | The session cookie is HTTPS-only and survives more than one instance. |
-| `TRUSTED_PROXIES` (addresses or `*`) when a proxy or load balancer terminates TLS | Without it the client IP behind the proxy is wrong, so login and API rate limits count every user together, and HTTPS is not detected. |
+| `SESSION_SECURE_COOKIE` (defaults to `true` when `APP_ENV=production`) | The session cookie is HTTPS-only. |
+| `SESSION_DRIVER=database`, `SESSION_LIFETIME=10080` (set in `fly.toml`) | Sessions live in the `sessions` table, so they survive machine stops and deploys. They expire after 7 days without activity, renewed by each request. |
+| `CLIENT_IP_HEADER=Fly-Client-IP` (set in `fly.toml`), `ORIGIN_SECRET` (secret) | Rate limits count each client. See [Client address](#client-address). |
+| `TRUSTED_PROXIES` (addresses or `*`) on a host without a client address header | Lets Laravel read the client address and HTTPS from forwarded headers. Leave it unset on Fly.io, which `CLIENT_IP_HEADER` covers. |
 | `APP_URL` (the public HTTPS origin), `MAIL_MAILER=resend`, `MAIL_FROM_ADDRESS`, `RESEND_API_KEY` | Emailed links point to the real origin and the messages are delivered. See [Email](#email). |
 | `LOG_LEVEL` above `debug`, and a log destination with limited access | Logs hold user identifiers; database errors are logged by code only. |
+
+### Client address
+
+Production requests reach Laravel through Vercel and then Fly.io, and the API also accepts direct requests. The address used by rate limits and sessions is resolved as follows:
+
+- Fly.io reports who connected to it in `Fly-Client-IP` (`CLIENT_IP_HEADER`). For requests proxied by Vercel that is Vercel itself.
+- Vercel reports the visitor in `X-Real-IP`. Laravel believes it only when `X-Origin-Secret` matches `ORIGIN_SECRET`.
+- `X-Forwarded-For` is ignored while `CLIENT_IP_HEADER` is set.
+
+Set the same random value as `ORIGIN_SECRET` in Fly.io (`fly secrets`) and as a Vercel environment variable of the frontend project, whose `vercel.json` adds the header to proxied `/api` requests. Redeploy the frontend after changing the variable. Without a matching secret, requests still work and all visitors proxied through the same Vercel address share one limit.
 
 The concurrency tests need the `pcntl` and `posix` PHP extensions, which the Docker image and the CI job provide.
 
@@ -213,7 +225,6 @@ The migrations were reorganized before any release. A local database created fro
 - Deferred product features: the profile with the user time zone (FR-004) and password change (FR-005).
 - Production configuration from the table above, and a first CI run of the concurrency tests on GitHub Actions.
 - Email enumeration: registering an existing email answers `422`. Revisit with the profile work.
-- A password reset does not end the user's other sessions (sessions use the `file` driver). Revisit with the password change (FR-005) and the shared session driver.
 - An account whose email was never verified cannot recover its password, because recovery only goes to verified addresses (FR-003). The user can sign in and resend the verification email.
 - Pruning `submissions` if its growth ever matters.
 
