@@ -17,12 +17,13 @@ use Illuminate\Database\Eloquent\Model;
  * @property string|null $actual_date
  * @property bool $is_credit_card
  * @property string|null $purchase_date
+ * @property string|null $payment_method
  */
 final class Entry extends Model
 {
     use OwnedByUser;
 
-    protected $fillable = ['account_id', 'category_id', 'amount', 'description', 'expected_date', 'actual_date', 'is_credit_card', 'purchase_date'];
+    protected $fillable = ['account_id', 'category_id', 'amount', 'description', 'expected_date', 'actual_date', 'is_credit_card', 'purchase_date', 'payment_method'];
 
     protected function casts(): array
     {

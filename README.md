@@ -201,6 +201,15 @@ Every creation of income, an expense, a transfer, or a recurring series requires
 
 Any change to a paid expense or a received income that would leave an account negative returns `422` with `code: "negative_balance"`, `resulting_balances` keyed by account ID and, when only one account is affected, `resulting_balance` as a decimal string. This covers recording or editing a payment and also editing, moving, reverting to pending, or deleting a received income. After the user confirms, repeat the request with that value in `confirmed_balance` (the entry's own account) or the map in `confirmed_balances`. The server rechecks the resulting balance and asks again if it is negative and has changed. Declining the confirmation leaves the entry and balance intact. Delete with `DELETE /api/expenses/{id}` or `DELETE /api/income/{id}` and `{"confirmed": true}`, plus `confirmed_balances` when confirming a negative balance.
 
+#### Payment method
+
+Expenses have an optional `payment_method`: `pix`, `debit_card`, or `credit_card`. Responses read `credit_card` whenever `is_credit_card` is true, otherwise the stored method, otherwise `null` (existing expenses, shown as "Not informed"). Income rejects the field.
+
+- Sending `credit_card` sets `is_credit_card` and requires `purchase_date`. Sending `pix` or `debit_card` clears the flag. An `is_credit_card` that disagrees with `payment_method` returns `422`.
+- Without `payment_method`, `is_credit_card` works as before: `true` replaces a stored method with the card, and `false` keeps a stored Pix or Debit Card.
+- `credit_card` needs an account with a card only when the request creates that pairing: a new card expense, a switch to the card, or a card expense moved to another account. Otherwise it returns `422` on `payment_method`. Existing card expenses stay editable, payable, and deletable on accounts without card settings.
+- The server saves the `expected_date` it receives and never recalculates it.
+
 ### Transfers
 
 `GET /api/transfers?page=1` returns up to 20 transfers in `data.items`, with `data.page` and `data.has_more`. Each transfer appears once with its ID, source and destination account IDs, exact amount, and operation date. `GET /api/transfers/{id}` returns its details.

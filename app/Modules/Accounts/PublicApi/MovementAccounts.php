@@ -26,6 +26,13 @@ final class MovementAccounts implements EntryAccounts
         }
     }
 
+    public function requireCreditCard(int|string $userId, int $accountId): void
+    {
+        if (! Account::forOwner($userId)->whereKey($accountId)->where('has_credit_card', true)->exists()) {
+            throw ValidationException::withMessages(['payment_method' => 'This account has no credit card. Choose another account or payment method.']);
+        }
+    }
+
     public function confirmBalanceChanges(int|string $userId, array $changes, array $confirmed): void
     {
         if ($changes === []) {
