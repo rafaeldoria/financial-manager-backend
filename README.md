@@ -142,6 +142,12 @@ Account responses also include `status`. In this increment all accounts are `act
 
 These endpoints retain the same verified-email requirement, validation rules, and CSRF protection for writes. A missing account or an account owned by another user returns `404`. An opening-balance change is allowed while the account has no financial links. A linked account still accepts a separate name update.
 
+### Credit card settings
+
+Accounts include `has_credit_card` (boolean), `card_due_day`, and `card_best_purchase_day` (integers from 1 to 31, or `null`). `POST` and `PATCH` accept the three fields, and a `PATCH` with only card fields is valid. Omitted fields keep their values, so turning the card off keeps the stored days. While the card is on, both days are mandatory: a request that would leave one empty returns `422` on that field and changes nothing. Existing accounts have no card. Card settings change no entry and no balance.
+
+`GET /api/accounts/{account}/card-due-date?purchase_date=YYYY-MM-DD` returns `{ "data": { "due_date": "YYYY-MM-DD" } }`, computed by the [card due date rule](../REQUIREMENTS.md#card-due-date-rule). It saves nothing. A missing account or another user's account returns `404`. An account without a card returns `422` on `account`, and a missing or invalid date returns `422` on `purchase_date`.
+
 ### Delete a financial account
 
 Send `DELETE /api/accounts/{account}` without a body after the user confirms. The request uses the same verified session and CSRF protection as account creation and returns `204 No Content` on success. A missing account or an account owned by another user returns `404`.

@@ -39,6 +39,9 @@ final class AccountsTest extends TestCase
                 'current_balance' => $amount,
                 'status' => 'active',
                 'can_archive' => false,
+                'has_credit_card' => false,
+                'card_due_day' => null,
+                'card_best_purchase_day' => null,
             ];
             $response->assertExactJson(['data' => $data]);
             $this->assertDatabaseHas('accounts', [
@@ -170,6 +173,9 @@ final class AccountsTest extends TestCase
                 'current_balance' => $amount,
                 'status' => 'active',
                 'can_archive' => false,
+                'has_credit_card' => false,
+                'card_due_day' => null,
+                'card_best_purchase_day' => null,
             ];
             $this->patchJson($url, ['opening_balance' => $amount])->assertOk()
                 ->assertExactJson(['data' => [...$expected, 'opening_balance' => $amount, 'opening_balance_editable' => true]]);
