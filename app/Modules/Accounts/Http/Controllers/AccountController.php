@@ -3,6 +3,7 @@
 namespace App\Modules\Accounts\Http\Controllers;
 
 use App\Modules\Accounts\AccountMovements;
+use App\Modules\Accounts\CardDueDate;
 use App\Modules\Accounts\Http\Requests\SaveAccountRequest;
 use App\Modules\Accounts\Models\Account;
 use App\Support\BusinessDate;
@@ -15,6 +16,8 @@ use Illuminate\Validation\ValidationException;
 
 final class AccountController
 {
+    private const array FIELDS = ['name', 'opening_balance', 'has_credit_card', 'card_due_day', 'card_best_purchase_day'];
+
     public function __construct(private readonly AccountMovements $movements) {}
 
     public function index(Request $request): JsonResponse
@@ -33,8 +36,9 @@ final class AccountController
 
     public function store(SaveAccountRequest $request): JsonResponse
     {
-        $account = new Account($request->safe()->only(['name', 'opening_balance']));
+        $account = new Account($request->safe()->only(self::FIELDS));
         $account->user_id = $request->user()->getAuthIdentifier();
+        $this->requireCardDays($account);
 
         $account->save();
         $account->refresh();
@@ -56,18 +60,35 @@ final class AccountController
 
     public function update(SaveAccountRequest $request, string $account): JsonResponse
     {
-        $fields = $request->safe()->only(['name', 'opening_balance']);
+        $fields = $request->safe()->only(self::FIELDS);
 
         return $this->withLockedAccount($request, $account, function (Account $owned, ?array $facts) use ($fields): JsonResponse {
             if ($facts !== null && array_key_exists('opening_balance', $fields)) {
                 throw ValidationException::withMessages(['opening_balance' => 'The opening balance cannot change while the account has financial movements.']);
             }
 
-            $owned->fill($fields)->save();
+            $owned->fill($fields);
+            $this->requireCardDays($owned);
+            $owned->save();
             $owned->refresh();
 
             return $this->details($owned, $facts);
         });
+    }
+
+    /** The due date the account's card settings suggest for a purchase. Nothing is saved. */
+    public function cardDueDate(Request $request, string $account): JsonResponse
+    {
+        $owned = Account::forOwner($request->user()->getAuthIdentifier())->findOrFail($account);
+        $date = $request->validate(['purchase_date' => ['bail', 'required', 'date_format:Y-m-d', 'after_or_equal:1000-01-01']])['purchase_date'];
+
+        if (! $owned->has_credit_card) {
+            throw ValidationException::withMessages(['account' => 'This account has no credit card.']);
+        }
+
+        return response()->json(['data' => [
+            'due_date' => CardDueDate::for($date, $owned->card_due_day, $owned->card_best_purchase_day),
+        ]], headers: ['Cache-Control' => 'private, no-store']);
     }
 
     public function destroy(Request $request, string $account): Response
@@ -129,6 +150,25 @@ final class AccountController
         }, 3);
     }
 
+    private function requireCardDays(Account $account): void
+    {
+        if (! $account->has_credit_card) {
+            return;
+        }
+
+        $errors = [];
+        if ($account->card_due_day === null) {
+            $errors['card_due_day'] = 'Enter the due day of the credit card.';
+        }
+        if ($account->card_best_purchase_day === null) {
+            $errors['card_best_purchase_day'] = 'Enter the best purchase day of the credit card.';
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+    }
+
     private function details(Account $account, ?array $facts): JsonResponse
     {
         return response()->json(['data' => [
@@ -148,6 +188,9 @@ final class AccountController
             'current_balance' => (string) $balance,
             'status' => $account->archived ? 'archived' : 'active',
             'can_archive' => ! $account->archived && $facts !== null && ! $facts['pending'] && $balance->isZero(),
+            'has_credit_card' => (bool) $account->has_credit_card,
+            'card_due_day' => $account->card_due_day,
+            'card_best_purchase_day' => $account->card_best_purchase_day,
         ];
     }
 

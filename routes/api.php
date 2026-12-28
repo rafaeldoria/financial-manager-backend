@@ -48,6 +48,7 @@ Route::middleware([AcceptJson::class, 'auth:sanctum', 'verified', RequireSession
     Route::patch('/accounts/{account}', [AccountController::class, 'update'])->whereNumber('account');
     Route::delete('/accounts/{account}', [AccountController::class, 'destroy'])->whereNumber('account');
 
+    Route::get('/accounts/{account}/card-due-date', [AccountController::class, 'cardDueDate'])->whereNumber('account');
     Route::post('/accounts/{account}/archive', [AccountController::class, 'archive'])->whereNumber('account');
     Route::post('/accounts/{account}/reactivate', [AccountController::class, 'reactivate'])->whereNumber('account');
 
