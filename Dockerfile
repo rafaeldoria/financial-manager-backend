@@ -135,10 +135,15 @@ http {
 }
 CONF
 
-# Starts PHP-FPM and Nginx, stops both gracefully on SIGTERM, and exits if either one dies so Fly restarts the machine.
+# Starts PHP-FPM, then Nginx once PHP-FPM accepts connections. Stops both gracefully on SIGTERM, and exits if either one
+# fails to start or dies so Fly restarts the machine.
 COPY --chmod=755 <<'SH' /usr/local/bin/start-server
 #!/bin/bash
 set -euo pipefail
+
+# During startup a stop signal ends what already runs. It sends SIGTERM because a background job ignores SIGQUIT until
+# it installs its own handler.
+trap 'kill -TERM $(jobs -p) 2>/dev/null || true; wait; exit 0' TERM INT
 
 mkdir -p /tmp/nginx
 # The app has no views of its own, so only configuration, routes, and events are cached.
@@ -148,6 +153,19 @@ php /app/artisan event:cache --no-interaction
 
 php-fpm &
 fpm=$!
+
+# Nginx must not listen before PHP-FPM does, or a request during a cold start is answered with 502. The wait ends when
+# PHP-FPM dies, or after 100 attempts (about 10 seconds).
+attempts=100
+until (: > /dev/tcp/127.0.0.1/9000) 2>/dev/null; do
+    if ! kill -0 "$fpm" 2>/dev/null || ((--attempts == 0)); then
+        echo 'PHP-FPM did not start.' >&2
+        kill -TERM "$fpm" 2>/dev/null || true
+        exit 1
+    fi
+    sleep 0.1
+done
+
 nginx -e stderr -g 'daemon off;' &
 web=$!
 
