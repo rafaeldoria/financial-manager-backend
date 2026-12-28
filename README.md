@@ -172,15 +172,7 @@ Send `POST /api/income` to create or `PATCH /api/income/{id}` to replace editabl
 
 Accounts include `can_archive`; detail also includes `opening_balance_editable`. Linked income prevents account deletion, opening-balance changes, and deletion of its category. `POST /api/accounts/{id}/archive` and `POST /api/accounts/{id}/reactivate` return updated account details. Archiving requires financial links, a zero current balance, and no pending entries. Archived accounts retain their history and must be reactivated before entry changes.
 
-### Expenses
-
-`GET /api/expenses` and `GET /api/expenses/{id}` use the Income pagination and response format. Use the same fields for `POST /api/expenses` and `PATCH /api/expenses/{id}`, with `status: "paid"` and an actual payment date to record payment. Creation defaults to pending. A single-payment card purchase is one pending expense and is settled through its own detail. Both pending and paid expenses protect account and category links and block opening-balance changes. Pending expenses prevent archival.
-
-Every creation of income, an expense, a transfer, or a recurring series requires a client-generated UUID in `submission_id`; it is rejected on updates. Retry a submission with the same UUID and details. A replay returns the existing record with `200`, and nothing is created or credited twice. Reusing a UUID with different details, or after deleting its record, returns `422` on `submission_id`. A refused request (validation or `negative_balance`) does not consume the UUID, so the confirmed retry can reuse it. Use a fresh UUID for each separate purchase, even when the details match. Installment plans keep their own `submission_id` column with the same rules.
-
-Any change to a paid expense or a received income that would leave an account negative returns `422` with `code: "negative_balance"`, `resulting_balances` keyed by account ID and, when only one account is affected, `resulting_balance` as a decimal string. This covers recording or editing a payment and also editing, moving, reverting to pending, or deleting a received income. After the user confirms, repeat the request with that value in `confirmed_balance` (the entry's own account) or the map in `confirmed_balances`. The server rechecks the resulting balance and asks again if it is negative and has changed. Declining the confirmation leaves the entry and balance intact. Delete with `DELETE /api/expenses/{id}` or `DELETE /api/income/{id}` and `{"confirmed": true}`, plus `confirmed_balances` when confirming a negative balance.
-
-#### Expense list
+### Expense list
 
 `GET /api/expenses` also accepts these optional query parameters. Income ignores them. Without them the response is unchanged: 20 expenses, newest ID first.
 
@@ -194,6 +186,14 @@ Any change to a paid expense or a received income that would leave an account ne
 | `expected_from`, `expected_to` | `YYYY-MM-DD`, over the expected payment (due) date. |
 
 Filters combine with AND. Date ranges are inclusive and either end may be empty. An end before its start and any other invalid value answer `422` on that parameter. An empty filter is ignored. The response keeps `data.items`, `data.page`, and `data.has_more`.
+
+### Expenses
+
+`GET /api/expenses` and `GET /api/expenses/{id}` use the Income pagination and response format. Use the same fields for `POST /api/expenses` and `PATCH /api/expenses/{id}`, with `status: "paid"` and an actual payment date to record payment. Creation defaults to pending. A single-payment card purchase is one pending expense and is settled through its own detail. Both pending and paid expenses protect account and category links and block opening-balance changes. Pending expenses prevent archival.
+
+Every creation of income, an expense, a transfer, or a recurring series requires a client-generated UUID in `submission_id`; it is rejected on updates. Retry a submission with the same UUID and details. A replay returns the existing record with `200`, and nothing is created or credited twice. Reusing a UUID with different details, or after deleting its record, returns `422` on `submission_id`. A refused request (validation or `negative_balance`) does not consume the UUID, so the confirmed retry can reuse it. Use a fresh UUID for each separate purchase, even when the details match. Installment plans keep their own `submission_id` column with the same rules.
+
+Any change to a paid expense or a received income that would leave an account negative returns `422` with `code: "negative_balance"`, `resulting_balances` keyed by account ID and, when only one account is affected, `resulting_balance` as a decimal string. This covers recording or editing a payment and also editing, moving, reverting to pending, or deleting a received income. After the user confirms, repeat the request with that value in `confirmed_balance` (the entry's own account) or the map in `confirmed_balances`. The server rechecks the resulting balance and asks again if it is negative and has changed. Declining the confirmation leaves the entry and balance intact. Delete with `DELETE /api/expenses/{id}` or `DELETE /api/income/{id}` and `{"confirmed": true}`, plus `confirmed_balances` when confirming a negative balance.
 
 ### Transfers
 
