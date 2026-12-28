@@ -10,7 +10,7 @@ final class User extends Authenticatable implements MustVerifyEmail
 {
     use Notifiable;
 
-    protected $fillable = ['email', 'password'];
+    protected $fillable = ['email', 'password', 'full_name', 'sex', 'birth_date', 'city', 'state'];
 
     protected $hidden = ['password'];
 
