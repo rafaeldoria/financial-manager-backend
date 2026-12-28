@@ -40,6 +40,10 @@ Outside Compose, run `composer install` with development dependencies and copy `
 
 The PHPUnit bootstrap selects PostgreSQL (`pgsql`) with the test credentials and rejects missing credentials, reuse of the development database or role, and the `postgres` role before Laravel starts. `TestDatabaseTest` also checks that the test role is not a superuser. Tests that commit rows, such as the concurrency tests, clean up with `DELETE` in foreign-key order and keep the global categories. It uses a separate configuration cache path so it cannot load cached development settings.
 
+## Production image
+
+[`Dockerfile`](Dockerfile) builds the Fly.io image. CI builds it only when deploying, so run `tests/Container/cold-start.sh` after changing it. The script needs curl and Docker on a Linux host and no database. It checks that requests during a cold start are refused or answered by the application, never with 502, that SIGTERM and SIGINT stop the container cleanly, and that the container exits with an error when PHP-FPM does not start.
+
 ## Registration
 
 The SPA gets `GET /sanctum/csrf-cookie` from its origin to initialize the session. It then sends `POST /api/register` with `Accept: application/json`, the URL-decoded `XSRF-TOKEN` cookie value in the `X-XSRF-TOKEN` header, and a JSON body with `email` and `password` strings. The endpoint uses Laravel's web middleware for sessions and CSRF checks.
