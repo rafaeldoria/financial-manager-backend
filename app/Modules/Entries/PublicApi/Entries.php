@@ -12,9 +12,39 @@ use Illuminate\Validation\ValidationException;
 
 final class Entries
 {
-    public function page(int|string $userId, string $type): array
+    public const PER_PAGE = 20;
+
+    /**
+     * One page of the user's entries, newest ID first. The filters combine with AND and the date ranges are inclusive.
+     * A purchase date bound leaves out entries without a purchase date.
+     *
+     * @param  array{search?: string, account_id?: int|string, category_id?: int|string, status?: string, purchase_from?: string, purchase_to?: string, expected_from?: string, expected_to?: string}  $filters
+     */
+    public function page(int|string $userId, string $type, array $filters = [], int $perPage = self::PER_PAGE): array
     {
-        $items = $this->owned($userId, $type)->orderByDesc('id')->simplePaginate(20);
+        $query = $this->owned($userId, $type);
+
+        foreach (['account_id', 'category_id'] as $column) {
+            if (isset($filters[$column])) {
+                $query->where($column, (int) $filters[$column]);
+            }
+        }
+        if (isset($filters['status'])) {
+            $filters['status'] === 'pending' ? $query->whereNull('actual_date') : $query->whereNotNull('actual_date');
+        }
+        foreach (['purchase' => 'purchase_date', 'expected' => 'expected_date'] as $range => $column) {
+            if (isset($filters[$range.'_from'])) {
+                $query->where($column, '>=', $filters[$range.'_from']);
+            }
+            if (isset($filters[$range.'_to'])) {
+                $query->where($column, '<=', $filters[$range.'_to']);
+            }
+        }
+        if (isset($filters['search'])) {
+            $query->descriptionContains($filters['search']);
+        }
+
+        $items = $query->orderByDesc('id')->simplePaginate($perPage);
 
         return [
             'items' => $items->getCollection()->map($this->entryData(...))->all(),
