@@ -14,6 +14,9 @@ interface EntryAccounts
      */
     public function lockActive(int|string $userId, array $accountIds): void;
 
+    /** Rejects the account unless the user owns it and it has a credit card. Call it after locking the account. */
+    public function requireCreditCard(int|string $userId, int $accountId): void;
+
     /**
      * Rejects the change unless every account it would leave negative is confirmed with its exact resulting balance.
      * Call it after locking the accounts.

@@ -60,7 +60,12 @@ final class Entries
         $entry = $id === null ? new Entry : $this->owned($userId, $type)->lockForUpdate()->findOrFail($id);
         $entry->user_id = $userId;
         $entry->type = $type;
-        $entry->fill($fields)->save();
+        $entry->fill($fields);
+        // A credit card expense has no other method, whichever request shape or schedule set the flag.
+        if ($entry->is_credit_card) {
+            $entry->payment_method = null;
+        }
+        $entry->save();
 
         return $this->entryData($entry);
     }
@@ -144,6 +149,7 @@ final class Entries
             'expected_date' => $entry->expected_date,
             'actual_date' => $entry->actual_date,
             'is_credit_card' => (bool) $entry->is_credit_card,
+            'payment_method' => $entry->is_credit_card ? 'credit_card' : $entry->payment_method,
             'purchase_date' => $entry->purchase_date,
             'status' => $pending ? 'pending' : ($entry->type === 'income' ? 'received' : 'paid'),
             'due' => $pending ? match ($entry->expected_date <=> $today) {

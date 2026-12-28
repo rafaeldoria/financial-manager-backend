@@ -71,12 +71,18 @@ final class EntryController
             $fields['is_credit_card'] = $request->boolean('is_credit_card');
             $fields['purchase_date'] = $request->validated('purchase_date');
         }
+        // Added only when sent, so a submission made before this field existed keeps its fingerprint.
+        $method = $request->validated('payment_method');
+        if ($method !== null) {
+            $fields['is_credit_card'] = $method === 'credit_card';
+            $fields['payment_method'] = $method === 'credit_card' ? null : $method;
+        }
         // Use a fixed field order so the fingerprint is stable across request encodings.
         ksort($fields);
         $submission = $id === null ? $request->validated('submission_id') : null;
         $confirmed = $request->confirmedBalances($fields['account_id']);
 
-        return DB::transaction(function () use ($userId, $type, $fields, $id, $submission, $confirmed): JsonResponse {
+        return DB::transaction(function () use ($userId, $type, $fields, $method, $id, $submission, $confirmed): JsonResponse {
             if ($submission !== null) {
                 $previous = Submissions::claim($userId, $submission, $type, $fields, fn (int $entryId) => $this->entries->findOrNull($userId, $type, $entryId));
                 if ($previous !== null) {
@@ -86,6 +92,11 @@ final class EntryController
 
             $original = $id !== null ? $this->entries->lock($userId, $type, $id) : null;
             $this->accounts->lockActive($userId, [$fields['account_id'], $original['account_id'] ?? $fields['account_id']]);
+            // The account needs a card only when this request makes a new pairing of card payment and account,
+            // so an existing card expense stays editable on an account without card settings.
+            if ($method === 'credit_card' && ($original === null || ! $original['is_credit_card'] || $original['account_id'] !== $fields['account_id'])) {
+                $this->accounts->requireCreditCard($userId, $fields['account_id']);
+            }
             $this->entries->lockCategory($userId, $type, $fields['category_id']);
             $this->accounts->confirmBalanceChanges($userId, $this->entries->balanceChanges($type, $original, $fields), $confirmed);
 
