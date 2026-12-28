@@ -4,6 +4,7 @@ namespace App\Modules\Accounts\Http\Requests;
 
 use App\Modules\Accounts\Models\Account;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 final class SaveAccountRequest extends FormRequest
 {
@@ -27,9 +28,13 @@ final class SaveAccountRequest extends FormRequest
     public function rules(): array
     {
         $updating = $this->isMethod('PATCH');
+        // Both days are required only while the card is on, which depends on the stored settings too.
+        // The controller checks that under the account lock.
+        $day = ['sometimes', 'nullable', 'integer', 'between:1,31'];
 
         return [
-            'name' => [$updating ? 'required_without:opening_balance' : 'required', 'filled', 'string', 'max:255'],
+            // By presence, not `required_without_all`, which would ignore a day sent as null to clear it.
+            'name' => [Rule::requiredIf(! $updating || ! $this->hasAny(['opening_balance', 'has_credit_card', 'card_due_day', 'card_best_purchase_day'])), 'filled', 'string', 'max:255'],
             'opening_balance' => [
                 'bail',
                 ...($updating ? ['sometimes'] : []),
@@ -37,6 +42,9 @@ final class SaveAccountRequest extends FormRequest
                 'string',
                 'regex:/\A-?(?:0|[1-9][0-9]{0,12})\.[0-9]{2}\z/',
             ],
+            'has_credit_card' => ['sometimes', 'boolean'],
+            'card_due_day' => $day,
+            'card_best_purchase_day' => $day,
             'user_id' => ['missing'],
         ];
     }
