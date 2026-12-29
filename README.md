@@ -218,6 +218,12 @@ Use `POST /api/transfers` to create and `PATCH /api/transfers/{id}` to replace a
 
 A change that reduces an affected account's balance below zero returns `422` with `code: "negative_balance"` and `resulting_balances`, keyed by account ID. After the user confirms, resend that map in `confirmed_balances`. The server checks the current result again while holding the account locks. A transfer protects both account links from deletion and opening-balance changes. An eligible archived account keeps its transfer history and must be reactivated before it can participate in a transfer or correction.
 
+### Cash flow list and bulk payment
+
+`GET /api/cash-flow/movements` accepts `per_page` (10, 25, 50, or 100; 20 when absent) and `purchase_from` and `purchase_to` (`YYYY-MM-DD`). The range is inclusive, either end may be empty, and it narrows the selected `month`. While it is set, the list and its subtotals hold only expenses with a purchase date inside it, so income and transfers are left out. `GET /api/cash-flow/summary` does not take the range.
+
+`GET` and `POST /api/cash-flow/bulk-payment` accept the same range. Send the same `account_id`, `category_id`, `search`, `purchase_from`, and `purchase_to` to both: the `POST` recomputes the set under its filters and answers `422` on `expense_ids` when it differs from the confirmed one.
+
 ### Recurring entries
 
 `GET /api/recurrences?page=1` lists the owner's series. `GET /api/recurrences/{id}` returns one series. To create with `POST /api/recurrences`, supply `type` (`income` or `expense`), `description`, positive decimal-string `amount`, `account_id`, `category_id`, `frequency` (`weekly`, `monthly`, or `yearly`), `start_date`, and optional `end_date`. Dates use `YYYY-MM-DD`.
