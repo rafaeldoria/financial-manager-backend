@@ -210,6 +210,18 @@ Expenses have an optional `payment_method`: `pix`, `debit_card`, or `credit_card
 - `credit_card` needs an account with a card only when the request creates that pairing: a new card expense, a switch to the card, or a card expense moved to another account. Otherwise it returns `422` on `payment_method`. Existing card expenses stay editable, payable, and deletable on accounts without card settings.
 - The server saves the `expected_date` it receives and never recalculates it.
 
+#### Repeat a card expense
+
+Creates monthly copies of one credit card expense (`is_credit_card` true), pending or paid. Any other expense answers `422` on `entry`; another user's expense and income answer `404`.
+
+- `GET /api/expenses/{id}/repetitions?count=N` changes nothing. It returns `count`, `amount`, `total_amount` (the sum of the new expenses), `occurrences` (`due_date` and `already_recorded`), and a `token`.
+- `POST /api/expenses/{id}/repetitions` with `count`, `token`, and a fresh `submission_id` creates them in one transaction and answers `201` with `data.source_id` and `data.count`.
+- `count` is an integer from 1 to 120. Due dates fall in the following months, counted from the original `expected_date`: the same day, or the last day of a shorter month. A date past the year 9999 is refused on `count`.
+- Each copy is an ordinary pending expense with the original description, amount, account, category, and purchase date, and no link to the original. The original is not changed. The account does not need card settings, but it must be active.
+- `already_recorded` marks a date that already has a card expense with the same account, category, amount, description, and purchase date. Confirming such a preview creates duplicates on purpose.
+- The `token` covers the previewed values and flags. If they changed, the confirmation answers `422` on `token` and creates nothing: preview again.
+- A retry with the same `submission_id` and `count` returns the same `201` and creates nothing, even if the original or a copy was deleted since. Reusing it for another expense or `count` returns `422` on `submission_id`.
+
 ### Transfers
 
 `GET /api/transfers?page=1` returns up to 20 transfers in `data.items`, with `data.page` and `data.has_more`. Each transfer appears once with its ID, source and destination account IDs, exact amount, and operation date. `GET /api/transfers/{id}` returns its details.
