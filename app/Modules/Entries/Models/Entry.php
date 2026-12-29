@@ -63,6 +63,26 @@ final class Entry extends Model
     }
 
     /**
+     * Entries purchased inside the inclusive range, of which either end may be absent. A bound leaves out entries
+     * without a purchase date, so income never matches. The monthly list and bulk payment share this rule.
+     *
+     * @param  Builder<Entry>  $query
+     * @param  array{purchase_from?: string, purchase_to?: string}  $range
+     */
+    #[Scope]
+    protected function purchasedWithin(Builder $query, array $range): void
+    {
+        $column = $query->qualifyColumn('purchase_date');
+
+        if (isset($range['purchase_from'])) {
+            $query->where($column, '>=', $range['purchase_from']);
+        }
+        if (isset($range['purchase_to'])) {
+            $query->where($column, '<=', $range['purchase_to']);
+        }
+    }
+
+    /**
      * Description contains the text, ignoring case and accents; `%` and `_` match literally.
      * translate() folds common Latin accents in both cases without a database extension, so the
      * result does not depend on how the database locale lowercases accented letters.

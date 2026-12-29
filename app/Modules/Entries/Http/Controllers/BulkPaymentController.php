@@ -26,10 +26,13 @@ final class BulkPaymentController
         $fields = ['account_id' => (int) $fields['account_id'], 'actual_date' => $fields['actual_date'], 'count' => (int) $fields['count'],
             'expected_date' => $fields['expected_date'], 'expense_ids' => $ids, 'total' => $fields['total']];
         $submission = $request->validated('submission_id');
+        // The filters narrow the set the user confirmed, so they must match the preview exactly.
         $filters = array_filter([
             'category_id' => $request->validated('category_id') === null ? null : (int) $request->validated('category_id'),
-            'search' => trim((string) $request->validated('search')) ?: null,
-        ]);
+            'search' => trim((string) $request->validated('search')),
+            'purchase_from' => $request->validated('purchase_from'),
+            'purchase_to' => $request->validated('purchase_to'),
+        ], fn (mixed $value): bool => $value !== null && $value !== '');
         $start = BusinessDate::month($request->validated('month'));
 
         $result = DB::transaction(function () use ($userId, $fields, $ids, $submission, $filters, $start, $request): array {

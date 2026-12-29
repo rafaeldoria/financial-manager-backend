@@ -103,13 +103,14 @@ final class Entries
     /**
      * The pending credit-card expenses of one account that are expected inside the inclusive period.
      *
-     * @param  array{category_id?: int, search?: string}  $filters
+     * @param  array{category_id?: int, search?: string, purchase_from?: string, purchase_to?: string}  $filters
      * @return Collection<int, Entry>
      */
     public function pendingCardExpenses(int|string $userId, int $accountId, string $from, string $to, array $filters, bool $lock): Collection
     {
         $query = $this->owned($userId, 'expense')->where('is_credit_card', true)->whereNull('actual_date')
             ->where('account_id', $accountId)->whereBetween('expected_date', [$from, $to])
+            ->purchasedWithin($filters)
             ->orderBy('expected_date')->orderBy('id');
         if (isset($filters['category_id'])) {
             $query->where('category_id', $filters['category_id']);

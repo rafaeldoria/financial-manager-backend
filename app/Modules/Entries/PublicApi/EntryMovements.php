@@ -13,7 +13,7 @@ final class EntryMovements
     /**
      * Entries dated inside the inclusive period: pending ones by expected date, completed ones by actual date.
      *
-     * @param  array{account_id?: int, category_id?: int, type?: string, search?: string, credit_card?: bool}  $filters
+     * @param  array{account_id?: int, category_id?: int, type?: string, search?: string, credit_card?: bool, purchase_from?: string, purchase_to?: string}  $filters
      * @return list<array<string, mixed>>
      */
     public function inPeriod(int|string $userId, string $from, string $to, array $filters = []): array
@@ -36,6 +36,7 @@ final class EntryMovements
         }
 
         return $query
+            ->purchasedWithin($filters)
             ->join('categories', 'categories.id', '=', 'entries.category_id')
             ->datedBetween($from, $to)
             ->select('entries.*', 'categories.name as category_name')
@@ -52,7 +53,7 @@ final class EntryMovements
     /**
      * Pending credit-card expenses of one account expected in the period, grouped by expected date.
      *
-     * @param  array{category_id?: int, search?: string}  $filters
+     * @param  array{category_id?: int, search?: string, purchase_from?: string, purchase_to?: string}  $filters
      * @return list<array{expected_date: string, count: int, total: string, expense_ids: list<int>}>
      */
     public function bulkPaymentGroups(int|string $userId, int $accountId, string $from, string $to, array $filters): array

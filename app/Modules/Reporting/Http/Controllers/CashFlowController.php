@@ -6,6 +6,8 @@ use App\Modules\Accounts\PublicApi\AccountReports;
 use App\Modules\Entries\PublicApi\EntryMovements;
 use App\Modules\Reporting\CashFlowSummary;
 use App\Support\BusinessDate;
+use App\Support\DateRange;
+use App\Support\PageSize;
 use Brick\Math\BigDecimal;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,16 +23,19 @@ final class CashFlowController
     {
         $userId = $request->user()->getAuthIdentifier();
         [$month, $from, $to] = $this->period($request);
-        $page = (int) ($request->validate(['page' => ['sometimes', 'integer', 'min:1', 'max:100000']])['page'] ?? 1);
+        $paging = $request->validate(['page' => ['sometimes', 'integer', 'min:1', 'max:100000'], 'per_page' => PageSize::RULE]);
+        $page = (int) ($paging['page'] ?? 1);
+        $perPage = (int) ($paging['per_page'] ?? self::PER_PAGE);
 
         $filters = $this->filters($request, $userId);
+        $purchased = $this->purchaseRange($request);
         $account = $filters['account_id'] ?? null;
         $labels = $this->accounts->labels($userId);
         $type = $filters['type'] ?? null;
-        $entryFilters = [...$filters, 'type' => in_array($type, ['income', 'expense'], true) ? $type : null];
+        $entryFilters = [...$filters, ...$purchased, 'type' => in_array($type, ['income', 'expense'], true) ? $type : null];
         $cardOnly = isset($filters['credit_card']);
         $rows = $type === 'transfer' || ($cardOnly && $type === 'income') ? [] : $this->entries->inPeriod($userId, $from, $to, array_filter($entryFilters, fn ($value) => $value !== null));
-        if (! $cardOnly && ($type === null || $type === 'transfer') && ! isset($filters['category_id']) && ! isset($filters['search'])) {
+        if (! $cardOnly && $purchased === [] && ($type === null || $type === 'transfer') && ! isset($filters['category_id']) && ! isset($filters['search'])) {
             $rows = [...$rows, ...$this->accounts->transfersInPeriod($userId, $from, $to, $account)];
         }
         usort($rows, fn (array $a, array $b): int => [$a['date'], $a['kind'], $a['id']] <=> [$b['date'], $b['kind'], $b['id']]);
@@ -42,13 +47,13 @@ final class CashFlowController
             }
         }
 
-        $items = array_map(fn (array $row): array => $this->movement($row, $labels, $account), array_slice($rows, ($page - 1) * self::PER_PAGE, self::PER_PAGE));
+        $items = array_map(fn (array $row): array => $this->movement($row, $labels, $account), array_slice($rows, ($page - 1) * $perPage, $perPage));
 
         return response()->json(['data' => [
             'month' => $month,
             'items' => $items,
             'page' => $page,
-            'has_more' => count($rows) > $page * self::PER_PAGE,
+            'has_more' => count($rows) > $page * $perPage,
             'subtotals' => ['income' => (string) $subtotals['income']->toScale(2), 'expense' => (string) $subtotals['expense']->toScale(2)],
         ]]);
     }
@@ -68,13 +73,14 @@ final class CashFlowController
         $userId = $request->user()->getAuthIdentifier();
         [, $from, $to] = $this->period($request);
         $filters = $this->filters($request, $userId);
+        $purchased = $this->purchaseRange($request);
         if (! isset($filters['account_id'])) {
             throw ValidationException::withMessages(['account_id' => 'Choose an account.']);
         }
 
         return response()->json(['data' => [
             'today' => BusinessDate::today(),
-            'groups' => $this->entries->bulkPaymentGroups($userId, $filters['account_id'], $from, $to, array_intersect_key($filters, ['category_id' => 1, 'search' => 1])),
+            'groups' => $this->entries->bulkPaymentGroups($userId, $filters['account_id'], $from, $to, [...array_intersect_key($filters, ['category_id' => 1, 'search' => 1]), ...$purchased]),
         ]], 200, ['Cache-Control' => 'private, no-store']);
     }
 
@@ -86,6 +92,18 @@ final class CashFlowController
         $start = BusinessDate::month($month);
 
         return [$month, $start->toDateString(), $start->endOfMonth()->toDateString()];
+    }
+
+    /**
+     * The purchase date bounds in use. Only the list and bulk payment take them, so balances never change.
+     *
+     * @return array{purchase_from?: string, purchase_to?: string}
+     */
+    private function purchaseRange(Request $request): array
+    {
+        $fields = $request->validate(DateRange::rules($request, 'purchase'), [], DateRange::attributes('purchase', 'purchase date'));
+
+        return array_filter($fields, fn (?string $value): bool => $value !== null && $value !== '');
     }
 
     /** @return array{account_id?: int, category_id?: int, type?: string, search?: string, credit_card?: bool} */
