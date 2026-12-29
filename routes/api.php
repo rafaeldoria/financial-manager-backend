@@ -9,6 +9,7 @@ use App\Modules\Entries\Http\Controllers\CategoryController;
 use App\Modules\Entries\Http\Controllers\EntryController;
 use App\Modules\Entries\Http\Controllers\InstallmentController;
 use App\Modules\Entries\Http\Controllers\RecurrenceController;
+use App\Modules\Entries\Http\Controllers\RepetitionController;
 use App\Modules\Identity\Http\Controllers\CurrentUserController;
 use App\Modules\Identity\Http\Controllers\ListTimeZonesController;
 use App\Modules\Identity\Http\Controllers\ProfileController;
@@ -64,6 +65,9 @@ Route::middleware([AcceptJson::class, 'auth:sanctum', 'verified', RequireSession
     Route::post('/recurrences/{series}/occurrences', [RecurrenceController::class, 'occurrences'])->whereNumber('series');
     Route::post('/recurrences/{series}/preview', [RecurrenceController::class, 'preview'])->whereNumber('series');
     Route::patch('/recurrences/{series}', [RecurrenceController::class, 'update'])->whereNumber('series');
+
+    Route::get('/expenses/{entry}/repetitions', [RepetitionController::class, 'preview'])->whereNumber('entry');
+    Route::post('/expenses/{entry}/repetitions', [RepetitionController::class, 'store'])->whereNumber('entry');
 
     Route::get('/installments', [InstallmentController::class, 'index']);
     Route::post('/installments', [InstallmentController::class, 'store']);
